@@ -1142,6 +1142,7 @@ sudo paqctl routing           # DNS leak & proxy routing check
 sudo paqctl config            # Interactive wizard
 sudo paqctl config show       # Current settings (secrets masked; --reveal to show)
 sudo paqctl config set LISTEN_PORT=9443 KCP_MTU=1200   # Change settings, regenerate config, restart
+sudo paqctl config set KCP_BLOCK=aes-128-gcm KCP_SNDWND=2048 KCP_RCVWND=2048 KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304 KCP_SOCKBUF=16777216 LOG_LEVEL=warn
 sudo paqctl config edit       # Edit config.yaml in $EDITOR (validated before it is applied)
 sudo paqctl export            # Shareable paqet://... or gfk://... string (--ip ADDR, --qr)
 sudo paqctl import '<string>' # Import a client string (or: paqctl import - < file)
@@ -1164,6 +1165,8 @@ sudo paqctl self-update       # Update only the management script
 sudo paqctl cleanup           # Remove paqctl's old logs, temp files and backups (--journal to vacuum the journal)
 sudo paqctl uninstall
 ```
+
+`KCP_BLOCK` must match the peer's cipher. When unset, regeneration preserves the cipher already in `config.yaml`; new installs use `aes`. Profiles keep the cipher and log level, and the CDN profile uses a 4 MiB stream buffer (other profiles: 2 MiB). `KCP_SOCKBUF`, `KCP_SMUXBUF` and `KCP_STREAMBUF` are bytes (minimum 1024); KCP windows accept 1–32768 packets. Raise windows on both peers in steps and measure throughput/loss before increasing them further. Keep MTU unchanged for the first test. `LOG_LEVEL` accepts `none`, `debug`, `info`, `warn`, `error` or `fatal`.
 
 ### Scripting & automation
 
@@ -2298,6 +2301,7 @@ sudo paqctl routing           # بررسی نشت DNS و وضعیت روتینگ
 sudo paqctl config            # ویزارد تعاملی
 sudo paqctl config show       # نمایش تنظیمات (کلیدها مخفی؛ برای نمایش: --reveal)
 sudo paqctl config set LISTEN_PORT=9443 KCP_MTU=1200   # تغییر تنظیمات، ساخت مجدد کانفیگ و ریستارت
+sudo paqctl config set KCP_BLOCK=aes-128-gcm KCP_SNDWND=2048 KCP_RCVWND=2048 KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304 KCP_SOCKBUF=16777216 LOG_LEVEL=warn
 sudo paqctl config edit       # ویرایش config.yaml با ویرایشگر (قبل از اعمال بررسی می‌شود)
 sudo paqctl export            # رشته اشتراک‌گذاری paqet://... یا gfk://... (گزینه‌ها: --ip و --qr)
 sudo paqctl import '<رشته>'   # وارد کردن رشته کانفیگ (یا: paqctl import - < file)
@@ -2320,6 +2324,8 @@ sudo paqctl self-update       # فقط به‌روزرسانی اسکریپت م
 sudo paqctl cleanup           # حذف لاگ‌های قدیمی، فایل‌های موقت و پشتیبان‌های قدیمی paqctl (--journal برای پاکسازی ژورنال)
 sudo paqctl uninstall
 ```
+
+مقدار `KCP_BLOCK` باید با رمزنگاری طرف مقابل یکسان باشد. اگر تنظیم نشده باشد، هنگام بازسازی، رمزنگاری موجود در `config.yaml` حفظ می‌شود؛ پیش‌فرض نصب جدید `aes` است. پروفایل‌ها رمزنگاری و سطح لاگ را حفظ می‌کنند؛ بافر هر جریان در پروفایل CDN برابر ۴ مگابایت و در سایر پروفایل‌ها ۲ مگابایت است. واحد `KCP_SOCKBUF`، `KCP_SMUXBUF` و `KCP_STREAMBUF` بایت است (حداقل ۱۰۲۴) و پنجره‌های KCP بین ۱ تا ۳۲۷۶۸ بسته هستند. پنجره‌ها را در هر دو سمت مرحله‌ای افزایش دهید و قبل از افزایش بیشتر، سرعت و افت بسته را بسنجید. در تست اول MTU را تغییر ندهید. مقادیر مجاز `LOG_LEVEL`: `none`، `debug`، `info`، `warn`، `error` و `fatal`.
 
 ### اسکریپت‌نویسی و خودکارسازی
 

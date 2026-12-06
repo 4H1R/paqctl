@@ -285,6 +285,86 @@ load_paqctl() {
     [ "$status" -eq 1 ]
 }
 
+@test "regeneration preserves the existing AES-GCM cipher through a settings save/load" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"
+    ROLE=server ENCRYPTION_KEY=0123456789abcdef
+    unset KCP_BLOCK
+    printf 'transport:\n  kcp:\n    mode: "fast2"\n    block: "aes-128-gcm"\n' > "$INSTALL_DIR/config.yaml"
+    save_settings
+    _load_settings
+    generate_paqet_yaml "$INSTALL_DIR/config.yaml"
+    grep -qx '    block: "aes-128-gcm"' "$INSTALL_DIR/config.yaml"
+    grep -qx '    mode: "fast2"' "$INSTALL_DIR/config.yaml"
+    # The same upgrade must preserve encryption on a paqctl client.
+    ROLE=client REMOTE_SERVER=203.0.113.5:8443
+    generate_paqet_yaml "$INSTALL_DIR/config.yaml"
+    grep -qx '    block: "aes-128-gcm"' "$INSTALL_DIR/config.yaml"
+    # An unrecognized hand-edited cipher must fail without overwriting config.
+    sed -i 's/aes-128-gcm/unknown-cipher/' "$INSTALL_DIR/config.yaml"
+    cp "$INSTALL_DIR/config.yaml" "$WORK/before.yaml"
+    run generate_paqet_yaml "$INSTALL_DIR/config.yaml"
+    [ "$status" -eq 1 ]
+    cmp "$WORK/before.yaml" "$INSTALL_DIR/config.yaml"
+}
+
+@test "cipher buffers and log level survive save/load and generate for both roles" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"
+    ROLE=server ENCRYPTION_KEY=0123456789abcdef
+    KCP_BLOCK=aes-128-gcm KCP_MODE=fast2 LOG_LEVEL=warn
+    KCP_SNDWND=2048 KCP_RCVWND=2048 KCP_SOCKBUF=16777216
+    KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304
+    save_settings
+    unset KCP_BLOCK KCP_MODE LOG_LEVEL KCP_SNDWND KCP_RCVWND KCP_SOCKBUF KCP_SMUXBUF KCP_STREAMBUF
+    _load_settings
+    for ROLE in server client; do
+        generate_paqet_yaml "$WORK/$ROLE.yaml"
+        grep -qx '    block: "aes-128-gcm"' "$WORK/$ROLE.yaml"
+        grep -qx '    mode: "fast2"' "$WORK/$ROLE.yaml"
+        grep -qx '  level: "warn"' "$WORK/$ROLE.yaml"
+        grep -qx '    sndwnd: 2048' "$WORK/$ROLE.yaml"
+        grep -qx '    rcvwnd: 2048' "$WORK/$ROLE.yaml"
+        grep -qx '    sockbuf: 16777216' "$WORK/$ROLE.yaml"
+        grep -qx '    smuxbuf: 8388608' "$WORK/$ROLE.yaml"
+        grep -qx '    streambuf: 4194304' "$WORK/$ROLE.yaml"
+    done
+}
+
+@test "new installs retain the default cipher and buffer sizes" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"
+    ROLE=server
+    unset KCP_BLOCK KCP_STREAMBUF LOG_LEVEL
+    generate_paqet_yaml "$WORK/default.yaml"
+    grep -qx '    block: "aes"' "$WORK/default.yaml"
+    grep -qx '    streambuf: 2097152' "$WORK/default.yaml"
+    grep -qx '  level: "info"' "$WORK/default.yaml"
+}
+
+@test "config set validates cipher buffer sizes log levels and paqet window limits" {
+    load_paqctl
+    _config_validate KCP_BLOCK aes-128-gcm
+    _config_validate KCP_BLOCK aes
+    run _config_validate KCP_BLOCK garbage; [ "$status" -eq 1 ]
+    for key in KCP_SOCKBUF KCP_SMUXBUF KCP_STREAMBUF; do
+        _config_validate "$key" 1024
+        _config_validate "$key" 16777216
+        for bad in 0 1023 -1 1MB 2147483648; do
+            run _config_validate "$key" "$bad"; [ "$status" -eq 1 ]
+        done
+    done
+    for level in debug info warn error fatal none; do _config_validate LOG_LEVEL "$level"; done
+    run _config_validate LOG_LEVEL verbose; [ "$status" -eq 1 ]
+    for key in KCP_SNDWND KCP_RCVWND; do
+        _config_validate "$key" 1
+        _config_validate "$key" 2048
+        _config_validate "$key" 32768
+        run _config_validate "$key" 32769; [ "$status" -eq 1 ]
+        run _config_validate "$key" 0; [ "$status" -eq 1 ]
+    done
+}
+
 @test "secrets are masked" {
     load_paqctl
     [ "$(_mask_secret 0123456789abcdef)" = "0123****ef" ]

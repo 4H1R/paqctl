@@ -327,6 +327,19 @@ _current_kcp_mode() {
     awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    mode:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
 }
 
+# Preserve hand-configured encryption when upgrading older settings.conf files.
+_current_kcp_block() {
+    [ -f "$INSTALL_DIR/config.yaml" ] || return 0
+    awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    block:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
+}
+
+_valid_kcp_block() {
+    case "$1" in
+        aes|aes-128|aes-128-gcm|aes-192|salsa20|blowfish|twofish|cast5|3des|tea|xtea|xor|sm4|none|null) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 generate_paqet_yaml() {
     local target_file="$1"
     local _y_iface _y_ip _y_mac _y_key _y_server _tcp_local_flags _tcp_remote_flags
@@ -343,6 +356,11 @@ generate_paqet_yaml() {
     local _mode="${KCP_MODE:-}"
     [ -n "$_mode" ] || _mode=$(_current_kcp_mode)
     case "$_mode" in normal|fast|fast2|fast3|manual) ;; *) _mode="fast" ;; esac
+    local _block="${KCP_BLOCK:-}"
+    [ -n "$_block" ] || _block=$(_current_kcp_block)
+    _block="${_block:-aes}"
+    # Never silently replace an existing cipher with a different one.
+    _valid_kcp_block "$_block" || { log_error "Unsupported KCP block: $_block"; return 1; }
     # nodelay/interval/resend/nocongestion only take effect in manual mode
     local _manual=""
     if [ "$_mode" = "manual" ]; then
@@ -363,13 +381,15 @@ generate_paqet_yaml() {
     local _nocongestion="${KCP_NOCONGESTION:-0}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
     local _smuxbuf="${KCP_SMUXBUF:-4194304}"
+    local _streambuf="${KCP_STREAMBUF:-2097152}"
+    local _log_level="${LOG_LEVEL:-info}"
 
     if [ "$ROLE" = "server" ]; then
         cat > "$target_file" << EOF
 role: "server"
 
 log:
-  level: "info"
+  level: "${_log_level}"
 
 listen:
   addr: ":${LISTEN_PORT:-8443}"
@@ -389,11 +409,13 @@ transport:
   protocol: "kcp"
   kcp:
     mode: "${_mode}"${_manual}
+    block: "${_block}"
     key: "${_y_key}"
     mtu: ${_mtu}
     sndwnd: ${_sndwnd}
     rcvwnd: ${_rcvwnd}
     smuxbuf: ${_smuxbuf}
+    streambuf: ${_streambuf}
 EOF
     else
         _y_server=$(_escape_yaml "${REMOTE_SERVER:-}")
@@ -411,7 +433,7 @@ EOF
 role: "client"
 
 log:
-  level: "info"
+  level: "${_log_level}"
 
 ${_routing_section}
 
@@ -434,11 +456,13 @@ transport:
   conn: ${_conn}
   kcp:
     mode: "${_mode}"${_manual}
+    block: "${_block}"
     key: "${_y_key}"
     mtu: ${_mtu}
     sndwnd: ${_sndwnd}
     rcvwnd: ${_rcvwnd}
     smuxbuf: ${_smuxbuf}
+    streambuf: ${_streambuf}
 EOF
     fi
 }
@@ -549,6 +573,8 @@ _load_settings() {
             FORWARD_TARGET) FORWARD_TARGET="$value" ;;
             KCP_PROFILE) KCP_PROFILE="$value" ;;
             KCP_MODE) [[ "$value" =~ ^(normal|fast|fast2|fast3|manual)?$ ]] && KCP_MODE="$value" ;;
+            KCP_BLOCK) { [ -z "$value" ] || _valid_kcp_block "$value"; } && KCP_BLOCK="$value" ;;
+            LOG_LEVEL) [[ "$value" =~ ^(debug|info|warn|error|fatal|none)$ ]] && LOG_LEVEL="$value" ;;
             KCP_CONN) KCP_CONN="$value" ;;
             KCP_MTU) KCP_MTU="$value" ;;
             KCP_SNDWND) KCP_SNDWND="$value" ;;
@@ -559,6 +585,7 @@ _load_settings() {
             KCP_NOCONGESTION) KCP_NOCONGESTION="$value" ;;
             KCP_SOCKBUF) KCP_SOCKBUF="$value" ;;
             KCP_SMUXBUF) KCP_SMUXBUF="$value" ;;
+            KCP_STREAMBUF) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 1024 ] && [ "$value" -le 2147483647 ] && KCP_STREAMBUF="$value" ;;
             TURBO_ENABLED) TURBO_ENABLED="$value" ;;
             WATCHDOG_ENABLED) WATCHDOG_ENABLED="$value" ;;
             EGRESS_GUARD) [[ "$value" =~ ^(true|false)$ ]] && EGRESS_GUARD="$value" ;;
@@ -628,6 +655,8 @@ FORWARD_PORT="${FORWARD_PORT:-14000}"
 FORWARD_TARGET="${FORWARD_TARGET:-127.0.0.1:80}"
 KCP_PROFILE="${KCP_PROFILE:-standard}"
 KCP_MODE="${KCP_MODE:-}"
+KCP_BLOCK="${KCP_BLOCK:-}"
+LOG_LEVEL="${LOG_LEVEL:-info}"
 KCP_CONN="${KCP_CONN:-2}"
 KCP_MTU="${KCP_MTU:-1350}"
 KCP_SNDWND="${KCP_SNDWND:-1024}"
@@ -638,6 +667,7 @@ KCP_RESEND="${KCP_RESEND:-2}"
 KCP_NOCONGESTION="${KCP_NOCONGESTION:-0}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
 KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
+KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
 TURBO_ENABLED="${TURBO_ENABLED:-false}"
 WATCHDOG_ENABLED="${WATCHDOG_ENABLED:-false}"
 EGRESS_GUARD="${EGRESS_GUARD:-true}"
@@ -3114,6 +3144,19 @@ _current_kcp_mode() {
     awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    mode:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
 }
 
+# Preserve hand-configured encryption when upgrading older settings.conf files.
+_current_kcp_block() {
+    [ -f "$INSTALL_DIR/config.yaml" ] || return 0
+    awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    block:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
+}
+
+_valid_kcp_block() {
+    case "$1" in
+        aes|aes-128|aes-128-gcm|aes-192|salsa20|blowfish|twofish|cast5|3des|tea|xtea|xor|sm4|none|null) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 generate_paqet_yaml() {
     local target_file="$1"
     local _y_iface _y_ip _y_mac _y_key _y_server _tcp_local_flags _tcp_remote_flags
@@ -3130,6 +3173,11 @@ generate_paqet_yaml() {
     local _mode="${KCP_MODE:-}"
     [ -n "$_mode" ] || _mode=$(_current_kcp_mode)
     case "$_mode" in normal|fast|fast2|fast3|manual) ;; *) _mode="fast" ;; esac
+    local _block="${KCP_BLOCK:-}"
+    [ -n "$_block" ] || _block=$(_current_kcp_block)
+    _block="${_block:-aes}"
+    # Never silently replace an existing cipher with a different one.
+    _valid_kcp_block "$_block" || { log_error "Unsupported KCP block: $_block"; return 1; }
     # nodelay/interval/resend/nocongestion only take effect in manual mode
     local _manual=""
     if [ "$_mode" = "manual" ]; then
@@ -3150,13 +3198,15 @@ generate_paqet_yaml() {
     local _nocongestion="${KCP_NOCONGESTION:-0}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
     local _smuxbuf="${KCP_SMUXBUF:-4194304}"
+    local _streambuf="${KCP_STREAMBUF:-2097152}"
+    local _log_level="${LOG_LEVEL:-info}"
 
     if [ "$ROLE" = "server" ]; then
         cat > "$target_file" << EOF
 role: "server"
 
 log:
-  level: "info"
+  level: "${_log_level}"
 
 listen:
   addr: ":${LISTEN_PORT:-8443}"
@@ -3176,11 +3226,13 @@ transport:
   protocol: "kcp"
   kcp:
     mode: "${_mode}"${_manual}
+    block: "${_block}"
     key: "${_y_key}"
     mtu: ${_mtu}
     sndwnd: ${_sndwnd}
     rcvwnd: ${_rcvwnd}
     smuxbuf: ${_smuxbuf}
+    streambuf: ${_streambuf}
 EOF
     else
         _y_server=$(_escape_yaml "${REMOTE_SERVER:-}")
@@ -3198,7 +3250,7 @@ EOF
 role: "client"
 
 log:
-  level: "info"
+  level: "${_log_level}"
 
 ${_routing_section}
 
@@ -3221,11 +3273,13 @@ transport:
   conn: ${_conn}
   kcp:
     mode: "${_mode}"${_manual}
+    block: "${_block}"
     key: "${_y_key}"
     mtu: ${_mtu}
     sndwnd: ${_sndwnd}
     rcvwnd: ${_rcvwnd}
     smuxbuf: ${_smuxbuf}
+    streambuf: ${_streambuf}
 EOF
     fi
 }
@@ -3336,6 +3390,8 @@ _load_settings() {
             FORWARD_TARGET) FORWARD_TARGET="$value" ;;
             KCP_PROFILE) KCP_PROFILE="$value" ;;
             KCP_MODE) [[ "$value" =~ ^(normal|fast|fast2|fast3|manual)?$ ]] && KCP_MODE="$value" ;;
+            KCP_BLOCK) { [ -z "$value" ] || _valid_kcp_block "$value"; } && KCP_BLOCK="$value" ;;
+            LOG_LEVEL) [[ "$value" =~ ^(debug|info|warn|error|fatal|none)$ ]] && LOG_LEVEL="$value" ;;
             KCP_CONN) KCP_CONN="$value" ;;
             KCP_MTU) KCP_MTU="$value" ;;
             KCP_SNDWND) KCP_SNDWND="$value" ;;
@@ -3346,6 +3402,7 @@ _load_settings() {
             KCP_NOCONGESTION) KCP_NOCONGESTION="$value" ;;
             KCP_SOCKBUF) KCP_SOCKBUF="$value" ;;
             KCP_SMUXBUF) KCP_SMUXBUF="$value" ;;
+            KCP_STREAMBUF) [[ "$value" =~ ^[0-9]+$ ]] && [ "$value" -ge 1024 ] && [ "$value" -le 2147483647 ] && KCP_STREAMBUF="$value" ;;
             TURBO_ENABLED) TURBO_ENABLED="$value" ;;
             WATCHDOG_ENABLED) WATCHDOG_ENABLED="$value" ;;
             EGRESS_GUARD) [[ "$value" =~ ^(true|false)$ ]] && EGRESS_GUARD="$value" ;;
@@ -3415,6 +3472,8 @@ FORWARD_PORT="${FORWARD_PORT:-14000}"
 FORWARD_TARGET="${FORWARD_TARGET:-127.0.0.1:80}"
 KCP_PROFILE="${KCP_PROFILE:-standard}"
 KCP_MODE="${KCP_MODE:-}"
+KCP_BLOCK="${KCP_BLOCK:-}"
+LOG_LEVEL="${LOG_LEVEL:-info}"
 KCP_CONN="${KCP_CONN:-2}"
 KCP_MTU="${KCP_MTU:-1350}"
 KCP_SNDWND="${KCP_SNDWND:-1024}"
@@ -3425,6 +3484,7 @@ KCP_RESEND="${KCP_RESEND:-2}"
 KCP_NOCONGESTION="${KCP_NOCONGESTION:-0}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
 KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
+KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
 TURBO_ENABLED="${TURBO_ENABLED:-false}"
 WATCHDOG_ENABLED="${WATCHDOG_ENABLED:-false}"
 EGRESS_GUARD="${EGRESS_GUARD:-true}"
@@ -5005,16 +5065,16 @@ select_performance_profile() {
     case "$p_choice" in
         2)
             KCP_PROFILE="highloss"; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
         3)
             KCP_PROFILE="cdntunnel"; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608 ;;
+            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608; KCP_STREAMBUF=4194304 ;;
         4)
             KCP_PROFILE="gaming"; KCP_CONN=2; _profile_mtu=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_NODELAY=1; KCP_INTERVAL=10; KCP_RESEND=2; KCP_NOCONGESTION=1; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            KCP_NODELAY=1; KCP_INTERVAL=10; KCP_RESEND=2; KCP_NOCONGESTION=1; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
         *)
             KCP_PROFILE="standard"; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
     esac
     local _curr_mtu=$(grep -E "^KCP_MTU=" "$INSTALL_DIR/settings.conf" 2>/dev/null | cut -d'=' -f2 | tr -d '"' || echo "")
     if [ -n "$_curr_mtu" ] && [ "$_curr_mtu" -gt 0 ] 2>/dev/null; then
@@ -5037,6 +5097,8 @@ tune_menu() {
         echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
         echo ""
         echo -e "  Current Profile : ${GREEN}${BOLD}${KCP_PROFILE:-standard}${NC} (conn: ${KCP_CONN:-2}, mtu: ${KCP_MTU:-1350})"
+        echo "  KCP Cipher      : ${KCP_BLOCK:-$(_current_kcp_block)} (must match the peer; profiles keep it)"
+        echo "  Stream Buffer   : ${KCP_STREAMBUF:-2097152} bytes (config set KCP_STREAMBUF=...)"
         echo -e "  Kernel Turbo Mode: $( [ "${TURBO_ENABLED}" = "true" ] && echo -e "${GREEN}${BOLD}ENABLED (BBR + 32MB)${NC}" || echo -e "${RED}DISABLED${NC}" )"
         echo -e "  Watchdog Service : $( [ "${WATCHDOG_ENABLED}" = "true" ] && echo -e "${GREEN}${BOLD}ENABLED (1m Auto-Heal)${NC}" || echo -e "${RED}DISABLED${NC}" )"
         echo ""
@@ -9771,12 +9833,17 @@ EOF
   Settable keys:
     LISTEN_PORT SOCKS_PORT FORWARD_PORT REMOTE_SERVER FORWARD_TARGET INTERFACE
     LOCAL_IP GATEWAY_MAC ENCRYPTION_KEY PAQET_TCP_LOCAL_FLAG PAQET_TCP_REMOTE_FLAG
-    ROUTING_MODE KCP_MODE KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND GFK_SERVER_IP GFK_AUTH_CODE
+    ROUTING_MODE KCP_MODE KCP_BLOCK KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND
+    KCP_SOCKBUF KCP_SMUXBUF KCP_STREAMBUF LOG_LEVEL GFK_SERVER_IP GFK_AUTH_CODE
     TELEGRAM_SERVER_LABEL EGRESS_GUARD EGRESS_ALLOW
   Examples:
     paqctl config set LISTEN_PORT=9443
     paqctl config set KCP_MTU=1200 SOCKS_PORT=1081
     paqctl config set KCP_MODE=fast2      (normal, fast, fast2, fast3 or manual)
+    paqctl config set KCP_BLOCK=aes-128-gcm KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304
+    paqctl config set LOG_LEVEL=warn
+  KCP_BLOCK must match the peer. If unset, the current YAML cipher is kept
+  (new installs default to aes). Buffer sizes are in bytes, minimum 1024.
   Egress guard (server): clients cannot reach this host's loopback, private
   networks or cloud metadata (169.254.169.254). Allow specific targets, e.g.
   for a client in forward mode whose target is a service on this server:
@@ -9912,7 +9979,7 @@ _paqctl() {
             esac ;;
         config)
             if [ "\$prev" = "set" ] || [[ "\$cur" == *=* ]]; then
-                COMPREPLY=( \$(compgen -W "LISTEN_PORT= SOCKS_PORT= FORWARD_PORT= REMOTE_SERVER= FORWARD_TARGET= INTERFACE= LOCAL_IP= GATEWAY_MAC= ENCRYPTION_KEY= PAQET_TCP_LOCAL_FLAG= PAQET_TCP_REMOTE_FLAG= ROUTING_MODE= KCP_MODE= KCP_MTU= KCP_CONN= KCP_SNDWND= KCP_RCVWND= GFK_SERVER_IP= GFK_AUTH_CODE= TELEGRAM_SERVER_LABEL= EGRESS_GUARD= EGRESS_ALLOW=" -- "\$cur") )
+                COMPREPLY=( \$(compgen -W "LISTEN_PORT= SOCKS_PORT= FORWARD_PORT= REMOTE_SERVER= FORWARD_TARGET= INTERFACE= LOCAL_IP= GATEWAY_MAC= ENCRYPTION_KEY= PAQET_TCP_LOCAL_FLAG= PAQET_TCP_REMOTE_FLAG= ROUTING_MODE= KCP_MODE= KCP_BLOCK= KCP_MTU= KCP_CONN= KCP_SNDWND= KCP_RCVWND= KCP_SOCKBUF= KCP_SMUXBUF= KCP_STREAMBUF= LOG_LEVEL= GFK_SERVER_IP= GFK_AUTH_CODE= TELEGRAM_SERVER_LABEL= EGRESS_GUARD= EGRESS_ALLOW=" -- "\$cur") )
                 compopt -o nospace 2>/dev/null
             else
                 COMPREPLY=( \$(compgen -W "show edit set --reveal" -- "\$cur") )
@@ -9949,7 +10016,7 @@ show_completion() {
 # config show / edit / set
 #───────────────────────────────────────────────────────────────────────
 _SECRET_KEYS=" ENCRYPTION_KEY GFK_AUTH_CODE TELEGRAM_BOT_TOKEN "
-_CONFIG_SET_KEYS="LISTEN_PORT SOCKS_PORT FORWARD_PORT REMOTE_SERVER FORWARD_TARGET INTERFACE LOCAL_IP GATEWAY_MAC ENCRYPTION_KEY PAQET_TCP_LOCAL_FLAG PAQET_TCP_REMOTE_FLAG ROUTING_MODE KCP_MODE KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND GFK_SERVER_IP GFK_AUTH_CODE TELEGRAM_SERVER_LABEL EGRESS_GUARD EGRESS_ALLOW"
+_CONFIG_SET_KEYS="LISTEN_PORT SOCKS_PORT FORWARD_PORT REMOTE_SERVER FORWARD_TARGET INTERFACE LOCAL_IP GATEWAY_MAC ENCRYPTION_KEY PAQET_TCP_LOCAL_FLAG PAQET_TCP_REMOTE_FLAG ROUTING_MODE KCP_MODE KCP_BLOCK KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND KCP_SOCKBUF KCP_SMUXBUF KCP_STREAMBUF LOG_LEVEL GFK_SERVER_IP GFK_AUTH_CODE TELEGRAM_SERVER_LABEL EGRESS_GUARD EGRESS_ALLOW"
 
 _mask_secret() {
     local s="$1"
@@ -10026,8 +10093,11 @@ _config_validate() {
         ROUTING_MODE) [ "$v" = "socks5" ] || [ "$v" = "forward" ] ;;
         KCP_MTU) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 500 ] && [ "$v" -le 9000 ] ;;
         KCP_MODE) [[ "$v" =~ ^(normal|fast|fast2|fast3|manual)$ ]] ;;
+        KCP_BLOCK) _valid_kcp_block "$v" ;;
+        LOG_LEVEL) [[ "$v" =~ ^(debug|info|warn|error|fatal|none)$ ]] ;;
+        KCP_SOCKBUF|KCP_SMUXBUF|KCP_STREAMBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 2147483647 ] ;;
         KCP_CONN) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 64 ] ;;
-        KCP_SNDWND|KCP_RCVWND) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 16 ] && [ "$v" -le 65535 ] ;;
+        KCP_SNDWND|KCP_RCVWND) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 32768 ] ;;
         GFK_SERVER_IP) _validate_ip "$v" ;;   # GFK sends raw packets to it: IPv4 only
         GFK_AUTH_CODE) [[ "$v" =~ ^[A-Za-z0-9_-]{4,128}$ ]] ;;
         TELEGRAM_SERVER_LABEL) [[ "$v" =~ ^[A-Za-z0-9\ ._-]{1,64}$ ]] ;;

@@ -183,12 +183,17 @@ EOF
   Settable keys:
     LISTEN_PORT SOCKS_PORT FORWARD_PORT REMOTE_SERVER FORWARD_TARGET INTERFACE
     LOCAL_IP GATEWAY_MAC ENCRYPTION_KEY PAQET_TCP_LOCAL_FLAG PAQET_TCP_REMOTE_FLAG
-    ROUTING_MODE KCP_MODE KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND GFK_SERVER_IP GFK_AUTH_CODE
+    ROUTING_MODE KCP_MODE KCP_BLOCK KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND
+    KCP_SOCKBUF KCP_SMUXBUF KCP_STREAMBUF LOG_LEVEL GFK_SERVER_IP GFK_AUTH_CODE
     TELEGRAM_SERVER_LABEL EGRESS_GUARD EGRESS_ALLOW
   Examples:
     paqctl config set LISTEN_PORT=9443
     paqctl config set KCP_MTU=1200 SOCKS_PORT=1081
     paqctl config set KCP_MODE=fast2      (normal, fast, fast2, fast3 or manual)
+    paqctl config set KCP_BLOCK=aes-128-gcm KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304
+    paqctl config set LOG_LEVEL=warn
+  KCP_BLOCK must match the peer. If unset, the current YAML cipher is kept
+  (new installs default to aes). Buffer sizes are in bytes, minimum 1024.
   Egress guard (server): clients cannot reach this host's loopback, private
   networks or cloud metadata (169.254.169.254). Allow specific targets, e.g.
   for a client in forward mode whose target is a service on this server:
@@ -324,7 +329,7 @@ _paqctl() {
             esac ;;
         config)
             if [ "\$prev" = "set" ] || [[ "\$cur" == *=* ]]; then
-                COMPREPLY=( \$(compgen -W "LISTEN_PORT= SOCKS_PORT= FORWARD_PORT= REMOTE_SERVER= FORWARD_TARGET= INTERFACE= LOCAL_IP= GATEWAY_MAC= ENCRYPTION_KEY= PAQET_TCP_LOCAL_FLAG= PAQET_TCP_REMOTE_FLAG= ROUTING_MODE= KCP_MODE= KCP_MTU= KCP_CONN= KCP_SNDWND= KCP_RCVWND= GFK_SERVER_IP= GFK_AUTH_CODE= TELEGRAM_SERVER_LABEL= EGRESS_GUARD= EGRESS_ALLOW=" -- "\$cur") )
+                COMPREPLY=( \$(compgen -W "LISTEN_PORT= SOCKS_PORT= FORWARD_PORT= REMOTE_SERVER= FORWARD_TARGET= INTERFACE= LOCAL_IP= GATEWAY_MAC= ENCRYPTION_KEY= PAQET_TCP_LOCAL_FLAG= PAQET_TCP_REMOTE_FLAG= ROUTING_MODE= KCP_MODE= KCP_BLOCK= KCP_MTU= KCP_CONN= KCP_SNDWND= KCP_RCVWND= KCP_SOCKBUF= KCP_SMUXBUF= KCP_STREAMBUF= LOG_LEVEL= GFK_SERVER_IP= GFK_AUTH_CODE= TELEGRAM_SERVER_LABEL= EGRESS_GUARD= EGRESS_ALLOW=" -- "\$cur") )
                 compopt -o nospace 2>/dev/null
             else
                 COMPREPLY=( \$(compgen -W "show edit set --reveal" -- "\$cur") )
@@ -361,7 +366,7 @@ show_completion() {
 # config show / edit / set
 #───────────────────────────────────────────────────────────────────────
 _SECRET_KEYS=" ENCRYPTION_KEY GFK_AUTH_CODE TELEGRAM_BOT_TOKEN "
-_CONFIG_SET_KEYS="LISTEN_PORT SOCKS_PORT FORWARD_PORT REMOTE_SERVER FORWARD_TARGET INTERFACE LOCAL_IP GATEWAY_MAC ENCRYPTION_KEY PAQET_TCP_LOCAL_FLAG PAQET_TCP_REMOTE_FLAG ROUTING_MODE KCP_MODE KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND GFK_SERVER_IP GFK_AUTH_CODE TELEGRAM_SERVER_LABEL EGRESS_GUARD EGRESS_ALLOW"
+_CONFIG_SET_KEYS="LISTEN_PORT SOCKS_PORT FORWARD_PORT REMOTE_SERVER FORWARD_TARGET INTERFACE LOCAL_IP GATEWAY_MAC ENCRYPTION_KEY PAQET_TCP_LOCAL_FLAG PAQET_TCP_REMOTE_FLAG ROUTING_MODE KCP_MODE KCP_BLOCK KCP_MTU KCP_CONN KCP_SNDWND KCP_RCVWND KCP_SOCKBUF KCP_SMUXBUF KCP_STREAMBUF LOG_LEVEL GFK_SERVER_IP GFK_AUTH_CODE TELEGRAM_SERVER_LABEL EGRESS_GUARD EGRESS_ALLOW"
 
 _mask_secret() {
     local s="$1"
@@ -438,8 +443,11 @@ _config_validate() {
         ROUTING_MODE) [ "$v" = "socks5" ] || [ "$v" = "forward" ] ;;
         KCP_MTU) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 500 ] && [ "$v" -le 9000 ] ;;
         KCP_MODE) [[ "$v" =~ ^(normal|fast|fast2|fast3|manual)$ ]] ;;
+        KCP_BLOCK) _valid_kcp_block "$v" ;;
+        LOG_LEVEL) [[ "$v" =~ ^(debug|info|warn|error|fatal|none)$ ]] ;;
+        KCP_SOCKBUF|KCP_SMUXBUF|KCP_STREAMBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 2147483647 ] ;;
         KCP_CONN) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 64 ] ;;
-        KCP_SNDWND|KCP_RCVWND) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 16 ] && [ "$v" -le 65535 ] ;;
+        KCP_SNDWND|KCP_RCVWND) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 32768 ] ;;
         GFK_SERVER_IP) _validate_ip "$v" ;;   # GFK sends raw packets to it: IPv4 only
         GFK_AUTH_CODE) [[ "$v" =~ ^[A-Za-z0-9_-]{4,128}$ ]] ;;
         TELEGRAM_SERVER_LABEL) [[ "$v" =~ ^[A-Za-z0-9\ ._-]{1,64}$ ]] ;;
