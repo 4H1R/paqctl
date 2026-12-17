@@ -5,7 +5,7 @@
 show_firewall() {
     if [ "$ROLE" != "server" ] && [ "$BACKEND" != "gfw-knocker" ]; then
         echo ""
-        log_info "Firewall rules only apply in server mode or GFK client mode"
+        log_warn "Paqet Linux clients need local kernel RST suppression. Client firewall rules are not managed automatically; see README: Linux paqet client firewall."
         echo ""
         return
     fi

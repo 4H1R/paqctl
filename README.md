@@ -58,6 +58,20 @@ START HERE
 
 > **Tip:** You can install BOTH and have a backup! They use different ports.
 
+### Linux paqet client firewall
+
+Paqet's raw packets also reach the Linux client's TCP stack, which can send resets and disrupt NAT/firewall state. paqctl currently manages paqet firewall rules on the server only; Linux clients need local rules too. GFK has separate client firewall handling.
+
+On the Linux paqet client, replace the placeholders with your paqet server's IP and port:
+
+```bash
+sudo iptables -t raw -A PREROUTING -p tcp -s <SERVER_IP> --sport <SERVER_PORT> -j NOTRACK
+sudo iptables -t raw -A OUTPUT -p tcp -d <SERVER_IP> --dport <SERVER_PORT> -j NOTRACK
+sudo iptables -t mangle -A OUTPUT -p tcp -d <SERVER_IP> --dport <SERVER_PORT> --tcp-flags RST RST -j DROP
+```
+
+These rules cover random local ports and multiple paqet connections. Use `ip6tables` with the server's IPv6 address for IPv6, and persist the rules with your firewall manager. Scope them to an endpoint used for paqet only. Ordinary ACCEPT rules do not suppress kernel resets.
+
 ---
 
 ## How It Works
@@ -1345,6 +1359,20 @@ If you find this project useful and want to support its development, you can don
 - در غیر این صورت: **از Paqet استفاده کنید**
 
 > **نکته:** می‌توانید هر دو را نصب کنید و یک بکاپ داشته باشید! از پورت‌های مختلف استفاده می‌کنند.
+
+### فایروال کلاینت لینوکسی Paqet
+
+بسته‌های خام Paqet به پشته TCP کرنل کلاینت لینوکسی هم می‌رسند و کرنل ممکن است در پاسخ بسته RST بفرستد که وضعیت NAT و فایروال را به هم می‌ریزد. در حال حاضر paqctl قوانین فایروال Paqet را فقط روی سرور تنظیم می‌کند؛ کلاینت‌های لینوکسی هم به قوانین محلی نیاز دارند. GFK فایروال کلاینت را جداگانه مدیریت می‌کند.
+
+روی کلاینت لینوکسی Paqet، به جای placeholderها آی‌پی و پورت سرور Paqet خود را بگذارید:
+
+```bash
+sudo iptables -t raw -A PREROUTING -p tcp -s <SERVER_IP> --sport <SERVER_PORT> -j NOTRACK
+sudo iptables -t raw -A OUTPUT -p tcp -d <SERVER_IP> --dport <SERVER_PORT> -j NOTRACK
+sudo iptables -t mangle -A OUTPUT -p tcp -d <SERVER_IP> --dport <SERVER_PORT> --tcp-flags RST RST -j DROP
+```
+
+این قوانین پورت‌های محلی تصادفی و چند اتصال هم‌زمان Paqet را پوشش می‌دهند. برای IPv6 از `ip6tables` با آدرس IPv6 سرور استفاده کنید و قوانین را با ابزار مدیریت فایروال خود دائمی کنید. قوانین را فقط به مقصدی محدود کنید که مخصوص Paqet است. قوانین معمولی ACCEPT جلوی RSTهای کرنل را نمی‌گیرند.
 
 ---
 

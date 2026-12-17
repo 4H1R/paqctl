@@ -179,7 +179,7 @@ main() {
     elif [ "$ROLE" = "server" ]; then
         apply_iptables_rules "$LISTEN_PORT"
     else
-        log_info "Client mode - no firewall rules needed"
+        log_warn "Paqet Linux clients need local kernel RST suppression. Client firewall rules are not managed automatically; see README: Linux paqet client firewall."
     fi
     echo ""
 
