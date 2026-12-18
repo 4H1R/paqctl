@@ -211,6 +211,35 @@ load_paqctl() {
     uri=$(_build_export_uri 203.0.113.5:9443)
     decoded=$(printf '%s' "${uri#paqet://}" | base64 -d)
     [[ "$decoded" == "paqet|203.0.113.5|9443|"* ]]
+
+    # a non-default cipher is carried as an 11th field
+    KCP_BLOCK=aes-128-gcm
+    uri=$(_build_export_uri 203.0.113.5)
+    decoded=$(printf '%s' "${uri#paqet://}" | base64 -d)
+    [ "$decoded" = "paqet|203.0.113.5|8443|0123456789abcdef|1080|socks5|14000|127.0.0.1:80|standard|1300|aes-128-gcm" ]
+}
+
+@test "import takes the cipher from the string, and keeps the local one for older strings" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"
+    ROLE=client BACKEND=paqet INTERFACE=eth0 LOCAL_IP=192.0.2.10 GATEWAY_MAC=aa:bb:cc:dd:ee:ff
+    backup_config() { return 1; }
+    is_running() { return 1; }
+    start_paqet() { return 0; }
+    s=$(printf '%s' "paqet|203.0.113.5|8443|0123456789abcdef|1080|socks5|14000|127.0.0.1:80|standard|1300|aes-128-gcm" | base64 | tr -d '\n')
+    import_config_string "paqet://$s"
+    [ "$KCP_BLOCK" = "aes-128-gcm" ]
+    grep -qx '    block: "aes-128-gcm"' "$WORK/opt/config.yaml"
+    grep -qx '    key: "0123456789abcdef"' "$WORK/opt/config.yaml"
+    # an old 10-field string keeps the cipher already configured
+    s=$(printf '%s' "paqet|203.0.113.6|8443|fedcba9876543210|1080|socks5|14000|127.0.0.1:80|standard|1300" | base64 | tr -d '\n')
+    import_config_string "paqet://$s"
+    grep -qx '    block: "aes-128-gcm"' "$WORK/opt/config.yaml"
+    grep -q '203.0.113.6:8443' "$WORK/opt/config.yaml"
+    # a bad cipher is refused
+    s=$(printf '%s' "paqet|203.0.113.5|8443|0123456789abcdef|1080|socks5|14000|127.0.0.1:80|standard|1300|rot13" | base64 | tr -d '\n')
+    run import_config_string "paqet://$s"
+    [ "$status" -eq 1 ]
 }
 
 @test "export URI encodes the GFK client fields" {

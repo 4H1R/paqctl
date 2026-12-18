@@ -531,6 +531,11 @@ _build_export_uri() {
     fi
     _mtu="${_mtu:-1350}"
     raw="paqet|${_ip}|${port}|${key}|${SOCKS_PORT:-1080}|${ROUTING_MODE:-socks5}|${FORWARD_PORT:-14000}|${FORWARD_TARGET:-127.0.0.1:80}|${KCP_PROFILE:-standard}|${_mtu}"
+    # The cipher is added only when it is not the default, so strings for
+    # "aes" servers stay readable by older paqctl versions
+    local _block="${KCP_BLOCK:-}"
+    [ -n "$_block" ] || _block=$(_current_kcp_block)
+    [ -n "$_block" ] && [ "$_block" != "aes" ] && raw="${raw}|${_block}"
     printf 'paqet://%s\n' "$(printf '%s' "$raw" | base64 | tr -d '\r\n')"
 }
 
@@ -643,23 +648,23 @@ import_config_string() {
     fi
 
     if [ "$proto" = "paqet" ]; then
-        local _p p1 p2 p3 p4 p5 p6 p7 p8 p9
-        local _ip _port _key _socks _rmode _fport _ftgt _profile _mtu
-        IFS='|' read -r _p p1 p2 p3 p4 p5 p6 p7 p8 p9 <<< "$decoded"
+        local _p p1 p2 p3 p4 p5 p6 p7 p8 p9 p10
+        local _ip _port _key _socks _rmode _fport _ftgt _profile _mtu _block
+        IFS='|' read -r _p p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 <<< "$decoded"
         if [ "$_p" != "paqet" ] || [ -z "$p1" ] || [ -z "$p2" ]; then
             log_error "Invalid paqet string format."
             return 1
         fi
         if [[ "$p1" =~ ^([0-9a-zA-Z\.\-_]+|\[[0-9a-fA-F:]+\]):([0-9]+)$ ]]; then
-            # Combined format: paqet|IP:PORT|KEY|SOCKS|RMODE|FPORT|FTGT|PROF|MTU
+            # Combined format: paqet|IP:PORT|KEY|SOCKS|RMODE|FPORT|FTGT|PROF|MTU[|CIPHER]
             _ip="${BASH_REMATCH[1]}"; _port="${BASH_REMATCH[2]}"; _key="$p2"
             _socks="${p3:-1080}"; _rmode="${p4:-socks5}"; _fport="${p5:-14000}"
-            _ftgt="${p6:-127.0.0.1:80}"; _profile="${p7:-standard}"; _mtu="${p8:-1350}"
+            _ftgt="${p6:-127.0.0.1:80}"; _profile="${p7:-standard}"; _mtu="${p8:-1350}"; _block="$p9"
         else
-            # Separate format: paqet|IP|PORT|KEY|SOCKS|RMODE|FPORT|FTGT|PROF|MTU
+            # Separate format: paqet|IP|PORT|KEY|SOCKS|RMODE|FPORT|FTGT|PROF|MTU[|CIPHER]
             _ip="$p1"; _port="$p2"; _key="$p3"
             _socks="${p4:-1080}"; _rmode="${p5:-socks5}"; _fport="${p6:-14000}"
-            _ftgt="${p7:-127.0.0.1:80}"; _profile="${p8:-standard}"; _mtu="${p9:-1350}"
+            _ftgt="${p7:-127.0.0.1:80}"; _profile="${p8:-standard}"; _mtu="${p9:-1350}"; _block="$p10"
         fi
 
         local bad=""
@@ -672,6 +677,7 @@ import_config_string() {
         [ -z "$bad" ] && ! _valid_hostport "$_ftgt" && bad="forward target '$_ftgt'"
         [ -z "$bad" ] && ! [[ "$_profile" =~ ^[A-Za-z0-9_-]{1,32}$ ]] && bad="profile '$_profile'"
         [ -z "$bad" ] && { ! [[ "$_mtu" =~ ^[0-9]+$ ]] || [ "$_mtu" -lt 500 ] || [ "$_mtu" -gt 9000 ]; } && bad="MTU '$_mtu'"
+        [ -z "$bad" ] && [ -n "$_block" ] && ! _valid_kcp_block "$_block" && bad="cipher '$_block'"
         if [ -n "$bad" ]; then
             log_error "Config string has an invalid ${bad}; nothing was changed."
             return 1
@@ -690,6 +696,8 @@ import_config_string() {
         REMOTE_SERVER="$_ip:$_port"; LISTEN_PORT="$_port"; ENCRYPTION_KEY="$_key"
         SOCKS_PORT="$_socks"; ROUTING_MODE="$_rmode"; FORWARD_PORT="$_fport"
         FORWARD_TARGET="$_ftgt"; KCP_PROFILE="$_profile"; KCP_MTU="$_mtu"
+        # Older strings carry no cipher: keep the local one
+        [ -n "$_block" ] && KCP_BLOCK="$_block"
 
         if [ -z "$INTERFACE" ] || [ -z "$LOCAL_IP" ] || [ -z "$GATEWAY_MAC" ]; then
             detect_network
