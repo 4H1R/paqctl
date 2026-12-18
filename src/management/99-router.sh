@@ -36,6 +36,9 @@ _main() {
             _acquire_lock || return 1 ;;
         config)
             [ "${1:-}" = "show" ] || { _acquire_lock || return 1; } ;;
+        user|vpn|access)
+            case "${1:-}" in ""|list|ls|show|test) ;; *) _acquire_lock || return 1 ;; esac ;;
+        reload) _acquire_lock || return 1 ;;
         watchdog)
             case "${1:-status}" in
                 check) _acquire_lock nowait || return 0 ;;
@@ -78,6 +81,10 @@ _main() {
         speedtest)   run_speedtest ;;
         routing)     check_proxy_routing ;;
         config)      config_command "$@" ;;
+        user)        user_command "$@" ;;
+        vpn)         vpn_command "$@" ;;
+        access)      access_command "$@" ;;
+        reload)      access_reload ;;
         export)      export_config_string "$@" ;;
         import)      import_config_string "$@" ;;
         rotate-key)  rotate_key ;;

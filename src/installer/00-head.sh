@@ -38,5 +38,6 @@ BACKEND="${BACKEND:-paqet}"
 #@include lib/constants.sh
 #@include lib/common.sh
 #@include lib/egress.sh
+#@include lib/access.sh
 #@include lib/backends.sh
 #@include lib/xray.sh

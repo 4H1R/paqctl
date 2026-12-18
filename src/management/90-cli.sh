@@ -37,6 +37,10 @@ _PAQCTL_COMMANDS=(
 "config;;config [show [--reveal] | edit | set KEY=VALUE...];Configuration;Change configuration (interactive with no arguments)"
 "export;share;export [--ip ADDR] [--qr] [--json];Configuration;Print the shareable client config string"
 "import;;import [STRING | -];Configuration;Import a paqet:// or gfk:// string ('-' reads stdin)"
+"user;users;user [list | add NAME [--outbound OUT] | del NAME | show NAME | set NAME outbound=OUT | rekey NAME];Users;Server users: each friend gets their own key and exit (multi-user mode)"
+"vpn;;vpn [list | add NAME FILE.conf | del NAME | test NAME];Users;WireGuard VPNs (e.g. Proton) as exits for users, without moving this server's own traffic"
+"access;;access [show | edit | test USER tcp|udp HOST:PORT];Users;Show or edit outbounds and routing rules (routing.yaml)"
+"reload;;reload;Users;Apply users, outbounds and rules without disconnecting anyone"
 "rotate-key;rotate;rotate-key;Configuration;Rotate the encryption key / auth code and restart"
 "secret;;secret;Configuration;Generate a new encryption key (prints it, does not apply it)"
 "tune;tuning;tune;Configuration;Performance and KCP profile tuning menu"
@@ -54,7 +58,7 @@ _PAQCTL_COMMANDS=(
 "cleanup;clean;cleanup [--journal];Maintenance;Remove paqctl's old logs, temp files and backups"
 "uninstall;;uninstall;Maintenance;Remove paqctl completely"
 )
-_PAQCTL_GROUPS=(General Service Diagnostics Configuration Security Maintenance)
+_PAQCTL_GROUPS=(General Service Diagnostics Configuration Users Security Maintenance)
 
 # Canonical command name for a name or alias
 _resolve_command() {
@@ -217,6 +221,48 @@ EOF
   The current configuration is backed up first; every field is validated.
 EOF
             ;;
+        user)    cat << 'EOF'
+  Each user gets their own key; paqet tells users apart by key, so a friend
+  runs an ordinary paqet client with their key. Your existing key keeps
+  working as the user "default" (exits directly).
+  user list                       Users and their outbounds (--json supported)
+  user add NAME [--outbound OUT]  New user with a fresh key; prints their client
+                                  settings. OUT: direct (default), a VPN from
+                                  'paqctl vpn add', or one from routing.yaml
+  user show NAME [--ip A] [--qr]  Their server, cipher, key and client string
+  user set NAME outbound=OUT      Change where their traffic leaves
+  user rekey NAME                 New key (the old one stops working)
+  user del NAME                   Remove (their session is closed)
+  Changes apply live without disconnecting others. The first user added (and
+  the last removed) switches paqet's mode, which needs one restart.
+  Examples:
+    paqctl vpn add proton ~/proton-fi.conf
+    paqctl user add reza --outbound proton
+EOF
+            ;;
+        vpn)     cat << 'EOF'
+  vpn add NAME FILE.conf   Install a WireGuard config (e.g. Proton: Downloads >
+                           WireGuard configuration) as interface NAME with
+                           "Table = off", so it carries only users sent to it,
+                           never this server's SSH or the paqet listener. Its DNS
+                           line is removed from the host and used by paqet for
+                           those users instead. Checks the exit IP.
+  vpn test NAME            Handshake age and exit IP
+  vpn list | vpn del NAME
+EOF
+            ;;
+        access)  cat << 'EOF'
+  access show                        Users, outbounds and rules as paqet sees them
+  access edit                        Edit routing.yaml (your outbounds and rules),
+                                     validate, apply live
+  access test USER tcp|udp HOST:PORT Where that connection would go
+  Example rules (routing.yaml):
+    rules:
+      - {port: [25, 465, 587], outbound: block}
+      - {users: [reza], domain: [".ir"], outbound: direct}
+EOF
+            ;;
+        reload)  echo "  Validates config.yaml, users.yaml and routing.yaml, rebuilds the egress guard and signals paqet (SIGHUP). Nobody is disconnected; removed users are." ;;
         rotate-key) echo "  Backs up the current config, generates a new secret, restarts the service and prints the new client string. Use -y to skip the confirmation." ;;
         ban)     cat << 'EOF'
   Bans are tagged "paqctl-ban", recorded in /opt/paqctl/banned_ips and

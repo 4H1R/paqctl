@@ -524,3 +524,245 @@ LOG
     [ -z "$(_egress_forward_hint example.com:443)" ]
     [ -z "$(_egress_forward_hint 172.32.0.1:80)" ]
 }
+
+# ---- multi-user: users.yaml, routing.yaml, VPN configs ----
+
+# A stand-in paqet binary: 'secret' prints a fixed key, 'check' validates by
+# looking for a marker and prints egress targets.
+fake_paqet() {
+    mkdir -p "$WORK/opt/bin"
+    cat > "$WORK/opt/bin/paqet" << 'FAKE'
+#!/bin/bash
+case "$1" in
+    secret) echo "f00dfeedf00dfeedf00dfeedf00dfeed" ;;
+    check)
+        [ "${2:-}" = "--help" ] && exit 0
+        cfg=""; prev=""
+        for a in "$@"; do [ "$prev" = "-c" ] && cfg="$a"; prev="$a"; done
+        files=$(sed -n 's/^access_file: \[\(.*\)\]$/\1/p' "$cfg" | tr -d '"' | tr ',' ' ')
+        for f in $files; do grep -q INVALID "$f" && { echo "validation failed: bad outbound" >&2; exit 1; }; done
+        case " $* " in *" --egress "*) echo "tcp 127.0.0.1 10808"; echo "udp 127.0.0.1 *"; echo "udp 10.2.0.1 53" ;; esac
+        exit 0 ;;
+esac
+FAKE
+    chmod +x "$WORK/opt/bin/paqet"
+}
+
+server_env() {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"
+    ACCESS_USERS_FILE="$WORK/opt/users.yaml"
+    ACCESS_ROUTING_FILE="$WORK/opt/routing.yaml"
+    ROLE=server BACKEND=paqet ENCRYPTION_KEY=serverkey0123456 LISTEN_PORT=8443 LOCAL_IP=203.0.113.9
+    KCP_BLOCK=aes-128-gcm
+    save_settings
+    generate_paqet_yaml "$WORK/opt/config.yaml"
+    fake_paqet
+    is_paqet_running() { return 1; }
+    ASSUME_YES=true
+}
+
+@test "users.yaml round-trips users and VPN outbounds" {
+    server_env
+    _access_write_users "$(printf 'reza\tk1k1k1k1k1\tproton\nsara\tk2k2k2k2k2\tdirect')" "$(printf 'proton\tproton\t10.2.0.1:53\nmullvad\twg-m\t')"
+    grep -qx '  - {name: "reza", key: "k1k1k1k1k1", outbound: "proton"}' "$ACCESS_USERS_FILE"
+    grep -qx '  - {name: "proton", type: "direct", interface: "proton", dns: "10.2.0.1:53"}' "$ACCESS_USERS_FILE"
+    grep -qx '  - {name: "mullvad", type: "direct", interface: "wg-m"}' "$ACCESS_USERS_FILE"
+    [ "$(_access_users | cut -f1 | tr '\n' ' ')" = "reza sara " ]
+    [ "$(_access_users | awk -F'\t' '$1 == "reza" {print $3}')" = "proton" ]
+    [ "$(_access_vpns | awk -F'\t' '$1 == "proton" {print $3}')" = "10.2.0.1:53" ]
+    [ "$(_access_vpns | awk -F'\t' '$1 == "mullvad" {print $2 "|" $3}')" = "wg-m|" ]
+    [ "$(_access_user_count)" = 2 ]
+    [ "$(stat -c %a "$ACCESS_USERS_FILE")" = 600 ]
+    _access_write_users "" ""
+    grep -qx 'users: \[\]' "$ACCESS_USERS_FILE"
+    grep -qx 'outbounds: \[\]' "$ACCESS_USERS_FILE"
+    [ "$(_access_user_count)" = 0 ]
+}
+
+@test "update and rollback refuse a paqet build without multi-user support while users exist" {
+    server_env
+    printf '#!/bin/bash\n[ "$1" = check ] && exit 2\nexit 0\n' > "$WORK/old-paqet"
+    chmod +x "$WORK/old-paqet"
+    # no users: any build is fine
+    _access_binary_ok "$WORK/old-paqet"
+    _access_write_users "$(printf 'a\tkkkkkkkkkk\tdirect')" ""
+    _access_sync_config
+    ! _access_binary_ok "$WORK/old-paqet"
+    _access_binary_ok "$WORK/opt/bin/paqet"
+}
+
+@test "access_file is added to config.yaml only for a paqet server with access files" {
+    server_env
+    ! grep -q '^access_file:' "$WORK/opt/config.yaml"
+    _access_write_users "$(printf 'a\tkkkkkkkkkk\tdirect')" ""
+    _access_sync_config
+    grep -qx "access_file: \[\"$WORK/opt/users.yaml\"\]" "$WORK/opt/config.yaml"
+    _access_routing_template
+    _access_sync_config
+    _access_sync_config
+    [ "$(grep -c '^access_file:' "$WORK/opt/config.yaml")" = 1 ]
+    grep -qx "access_file: \[\"$WORK/opt/users.yaml\", \"$WORK/opt/routing.yaml\"\]" "$WORK/opt/config.yaml"
+    # everything else is untouched
+    grep -qx '    block: "aes-128-gcm"' "$WORK/opt/config.yaml"
+    grep -qx '    key: "serverkey0123456"' "$WORK/opt/config.yaml"
+    # regeneration keeps it
+    generate_paqet_yaml "$WORK/opt/config.yaml"
+    grep -q '^access_file: ' "$WORK/opt/config.yaml"
+    # a client never gets it
+    ROLE=client generate_paqet_yaml "$WORK/client.yaml"
+    ! grep -q '^access_file:' "$WORK/client.yaml"
+    rm -f "$WORK/opt/users.yaml" "$WORK/opt/routing.yaml"
+    _access_sync_config
+    ! grep -q '^access_file:' "$WORK/opt/config.yaml"
+}
+
+@test "user add, set, rekey and del keep files valid and refuse bad input" {
+    server_env
+    run user_add reza --outbound nope
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"No outbound named nope"* ]]
+    run user_add "bad name"
+    [ "$status" -eq 2 ]
+    run user_add default
+    [ "$status" -eq 2 ]
+    run user_add reza --key serverkey0123456
+    [ "$status" -eq 2 ]
+
+    run user_add reza
+    echo "$output"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"f00dfeedf00dfeedf00dfeedf00dfeed"* ]]
+    [[ "$output" == *"aes-128-gcm"* ]]
+    [[ "$output" == *"203.0.113.9:8443"* ]]
+    grep -qx '  - {name: "reza", key: "f00dfeedf00dfeedf00dfeedf00dfeed", outbound: "direct"}' "$ACCESS_USERS_FILE"
+    grep -q '^access_file: ' "$WORK/opt/config.yaml"
+    [ -f "$ACCESS_ROUTING_FILE" ]
+
+    run user_add reza
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"already exists"* ]]
+
+    # the client string carries the user's key, not the server's
+    uri=$(JSON_OUTPUT=true user_show reza | sed 's/.*"uri":"\([^"]*\)".*/\1/')
+    printf '%s' "${uri#paqet://}" | base64 -d | grep -q '|f00dfeedf00dfeedf00dfeedf00dfeed|'
+
+    _access_write_users "$(_access_users)" "$(printf 'proton\tproton\t')"
+    run user_set reza outbound=proton
+    [ "$status" -eq 0 ]
+    [ "$(_access_users | awk -F'\t' '$1 == "reza" {print $3}')" = proton ]
+
+    # routing.yaml outbounds count too
+    printf 'outbounds:\n  - {name: xray, type: socks5, addr: "127.0.0.1:10808"}\nrules: []\n' > "$ACCESS_ROUTING_FILE"
+    run user_set reza outbound=xray
+    [ "$status" -eq 0 ]
+
+    run user_del reza
+    [ "$status" -eq 0 ]
+    [ "$(_access_user_count)" = 0 ]
+    run user_del reza
+    [ "$status" -ne 0 ]
+}
+
+@test "a change paqet rejects is rolled back" {
+    server_env
+    user_add reza >/dev/null
+    cp "$ACCESS_USERS_FILE" "$WORK/users.before"
+    cp "$WORK/opt/config.yaml" "$WORK/config.before"
+    echo "# INVALID" > "$ACCESS_ROUTING_FILE"
+    run user_add sara
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"paqet rejected"* ]]
+    cmp "$ACCESS_USERS_FILE" "$WORK/users.before"
+    cmp "$WORK/opt/config.yaml" "$WORK/config.before"
+    [ -z "$(ls -d "$WORK"/opt/.access-backup.* 2>/dev/null)" ]
+}
+
+@test "egress guard allows what outbounds reach themselves, before the deny ranges" {
+    server_env
+    _access_write_users "$(printf 'a\tkkkkkkkkkk\tdirect')" ""
+    _access_sync_config
+    : > "$WORK/resolv.conf"
+    _EGRESS_RESOLV_CONF="$WORK/resolv.conf"
+    EGRESS_ALLOW=""
+    iptables() { echo "$*" >> "$WORK/v4"; }
+    _egress_build_family iptables
+    chain=$(grep -- "-A PAQCTL_EGRESS " "$WORK/v4" | sed 's/^-w -A PAQCTL_EGRESS //')
+    echo "$chain"
+    grep -qx -- "-d 127.0.0.1 -p tcp --dport 10808 -j RETURN" <<< "$chain"
+    grep -qx -- "-d 127.0.0.1 -p udp -j RETURN" <<< "$chain"
+    grep -qx -- "-d 10.2.0.1 -p udp --dport 53 -j RETURN" <<< "$chain"
+    allow=$(grep -n -- "-d 10.2.0.1 -p udp --dport 53 -j RETURN" <<< "$chain" | cut -d: -f1)
+    deny=$(grep -n -- "-d 10.0.0.0/8 -j PAQCTL_EGRESS_DENY" <<< "$chain" | cut -d: -f1)
+    [ "$allow" -lt "$deny" ]
+}
+
+@test "no access targets without access files" {
+    server_env
+    [ -z "$(_access_egress_targets)" ]
+}
+
+@test "WireGuard configs get Table = off and a keepalive, and lose their DNS line" {
+    load_paqctl
+    cat > "$WORK/in.conf" << 'CONF'
+[Interface]
+PrivateKey = abc=
+Address = 10.2.0.2/32, 2a07:b944::2:2/128
+DNS = 10.2.0.1, 2a07:b944::2:1
+Table = auto
+
+[Peer]
+PublicKey = def=
+AllowedIPs = 0.0.0.0/0, ::/0
+Endpoint = 185.0.0.1:51820
+CONF
+    dns=$(_vpn_prepare_conf "$WORK/in.conf" "$WORK/out.conf")
+    cat "$WORK/out.conf"
+    [ "$dns" = "10.2.0.1" ]
+    ! grep -qi '^dns' "$WORK/out.conf"
+    [ "$(grep -c '^Table = off$' "$WORK/out.conf")" = 1 ]
+    ! grep -q 'Table = auto' "$WORK/out.conf"
+    # Table = off sits in [Interface], before [Peer]
+    [ "$(grep -n '^Table = off' "$WORK/out.conf" | cut -d: -f1)" -lt "$(grep -n '^\[Peer\]' "$WORK/out.conf" | cut -d: -f1)" ]
+    grep -qx 'Endpoint = 185.0.0.1:51820' "$WORK/out.conf"
+    [ "$(tail -1 "$WORK/out.conf")" = "PersistentKeepalive = 25" ]
+
+    # an existing keepalive is kept, not doubled
+    printf '[Interface]\nPrivateKey = x\n[Peer]\nPersistentKeepalive = 15\nEndpoint = e:1\n' > "$WORK/ka.conf"
+    _vpn_prepare_conf "$WORK/ka.conf" "$WORK/ka.out" >/dev/null
+    [ "$(grep -ci 'keepalive' "$WORK/ka.out")" = 1 ]
+    grep -qx 'PersistentKeepalive = 15' "$WORK/ka.out"
+
+    printf '[Interface]\nPrivateKey = x\n' > "$WORK/only.conf"
+    dns=$(_vpn_prepare_conf "$WORK/only.conf" "$WORK/only.out")
+    [ -z "$dns" ]
+    [ "$(tail -1 "$WORK/only.out")" = "Table = off" ]
+}
+
+@test "user add refuses a cipher that cannot tell users apart" {
+    server_env
+    KCP_BLOCK=aes
+    save_settings
+    generate_paqet_yaml "$WORK/opt/config.yaml"
+    run user_add reza
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"aes-128-gcm"* ]]
+    [ ! -f "$ACCESS_USERS_FILE" ]
+}
+
+@test "multi-user name, key and interface validation" {
+    load_paqctl
+    _access_valid_name reza
+    _access_valid_name "a.b_c-1"
+    ! _access_valid_name "-x"
+    ! _access_valid_name 'a"b'
+    ! _access_valid_name ""
+    _access_valid_key f00dfeedf00dfeed
+    _access_valid_key "abc+/=defgh"
+    ! _access_valid_key 'has"quote'
+    ! _access_valid_key short
+    _access_valid_iface proton
+    _access_valid_iface wg-fi-1
+    ! _access_valid_iface Proton
+    ! _access_valid_iface sixteen-chars-xx
+}

@@ -155,6 +155,19 @@ _egress_build_family() {
         fi
     done < <(_egress_allow_list)
 
+    # What multi-user outbounds reach themselves (proxies, VPN DNS servers)
+    local ip
+    while read -r proto ip port; do
+        case "$proto" in tcp|udp) ;; *) continue ;; esac
+        if [ "$fam" = 4 ]; then _validate_ip "$ip" || continue; else _egress_valid_ip6 "$ip" || continue; fi
+        if [ "$port" = "*" ]; then
+            "$ipt" -w -A "$_EGRESS_CHAIN" -d "$ip" -p "$proto" -j RETURN || return 1
+        else
+            _validate_port "$port" || continue
+            "$ipt" -w -A "$_EGRESS_CHAIN" -d "$ip" -p "$proto" --dport "$port" -j RETURN || return 1
+        fi
+    done < <(_access_egress_targets)
+
     for cidr in $block; do
         "$ipt" -w -A "$_EGRESS_CHAIN" -d "$cidr" -j "$_EGRESS_DENY" || return 1
     done

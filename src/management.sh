@@ -6,6 +6,7 @@
 #@include management/50-update.sh
 #@include management/55-firewall-menu.sh
 #@include management/60-config.sh
+#@include management/62-users.sh
 #@include management/65-backup.sh
 #@include management/70-tools-security.sh
 #@include management/75-telegram.sh

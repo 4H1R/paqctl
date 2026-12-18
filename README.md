@@ -7,7 +7,7 @@
 |_|             |_|
 ```
 
-[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](https://github.com/SamNet-dev/paqctl/releases)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](https://github.com/SamNet-dev/paqctl/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Server](https://img.shields.io/badge/server-Linux-lightgrey.svg)](https://github.com/SamNet-dev/paqctl)
 [![Client](https://img.shields.io/badge/client-Windows%20%7C%20macOS%20%7C%20Linux-green.svg)](https://github.com/SamNet-dev/paqctl)
@@ -239,6 +239,18 @@ paqctl will add SOCKS5 on the next available port and append it automatically.
 > **Note:** The "Firewall: VIO port blocked" status message (shown in green) is **normal and correct**. It means the firewall is properly configured for GFK's raw socket to work.
 
 </details>
+
+---
+
+## 👥 What's New in v1.4.0: Users and Per-User Exits
+
+Share one paqet server with family and friends: everyone gets their own key, and you choose where each person's traffic leaves the server. Your own traffic can go out directly while friends exit through a VPN such as Proton, so the server's IP is not the one sites see for them.
+
+- **🔑 One key per person**: `sudo paqctl user add sadra --outbound proton` creates a key and prints the client string to send them. Clients need no update; they only use their own key. The server key keeps working as the user `default` (direct), so existing clients are unaffected.
+- **🌐 VPN exits**: `sudo paqctl vpn add proton ~/wg-proton.conf` brings up a WireGuard config (e.g. from Proton) with `Table = off`: the server's own traffic is untouched and only the users you send into it use it. If the VPN drops, their connections fail instead of leaking out from the server's IP.
+- **🧭 Rules**: `sudo paqctl access edit` opens `routing.yaml` for your own outbounds (SOCKS5, HTTP, a second IP) and rules by user, domain, IP, port and TCP/UDP, including redirects ([reference](https://github.com/4H1R/paqet/blob/master/example/access.yaml.example)).
+- **⚡ Live changes**: adding, removing or moving users reloads paqet without disconnecting anyone else; a removed user's session is closed at once. Only the first switch to multi-user mode restarts paqet (about 10-15 seconds).
+- **🔒 Requires the `aes-128-gcm` cipher** on the server and clients (`sudo paqctl config set KCP_BLOCK=aes-128-gcm`), the only one that authenticates every packet, which is how users are told apart. It also needs a paqet build with multi-user support (v1.0.0-alpha.22 or newer); `paqctl update` refuses to install an older one while users exist.
 
 ---
 
@@ -1171,6 +1183,12 @@ sudo paqctl ban list
 sudo paqctl firewall          # Show / re-apply paqctl's firewall rules
 sudo paqctl config set EGRESS_ALLOW="127.0.0.1:80"   # Let clients reach one local service (egress guard)
 
+# Users (server, multi-user mode)
+sudo paqctl user add sadra --outbound proton   # New user with their own key; prints their client string
+sudo paqctl user list         # Users and where they exit (user show NAME | set NAME outbound=OUT | rekey NAME | del NAME)
+sudo paqctl vpn add proton ~/wg-proton.conf    # WireGuard exit for chosen users (vpn list | test NAME | del NAME)
+sudo paqctl access edit       # Your own outbounds and rules (routing.yaml); access show; reload
+
 # Maintenance
 sudo paqctl backup            # Back up config, settings, bans and GFK certificates (keeps the newest 10)
 sudo paqctl restore latest    # Restore (or a file name / number); current config is backed up first
@@ -1526,6 +1544,18 @@ paqctl به صورت خودکار SOCKS5 را روی پورت آزاد بعدی 
 > **توجه:** پیام وضعیت "Firewall: VIO port blocked" (که با رنگ سبز نمایش داده می‌شود) **عادی و صحیح** است. این به معنای آن است که فایروال به درستی برای کار raw socket در GFK تنظیم شده است.
 
 </details>
+
+---
+
+## 👥 امکانات جدید نسخه v1.4.0: کاربران و خروجی جداگانه برای هر کاربر
+
+یک سرور paqet را با خانواده و دوستان به اشتراک بگذارید: هر نفر کلید خودش را دارد و شما تعیین می‌کنید ترافیک هر نفر از کجا از سرور خارج شود. ترافیک خودتان می‌تواند مستقیم خارج شود و دوستانتان از طریق VPN (مثلاً Proton) خارج شوند تا سایت‌ها آی‌پی سرور را برای آن‌ها نبینند.
+
+- **🔑 یک کلید برای هر نفر**: `sudo paqctl user add sadra --outbound proton` یک کلید می‌سازد و رشته کلاینت را برای ارسال چاپ می‌کند. کلاینت‌ها نیازی به به‌روزرسانی ندارند و فقط از کلید خودشان استفاده می‌کنند. کلید سرور همچنان به عنوان کاربر `default` (مستقیم) کار می‌کند و کلاینت‌های فعلی تحت تاثیر قرار نمی‌گیرند.
+- **🌐 خروجی VPN**: `sudo paqctl vpn add proton ~/wg-proton.conf` یک کانفیگ WireGuard (مثلاً از Proton) را با `Table = off` راه‌اندازی می‌کند: ترافیک خود سرور دست نمی‌خورد و فقط کاربرانی که به آن فرستاده‌اید از آن استفاده می‌کنند. اگر VPN قطع شود، اتصال آن‌ها برقرار نمی‌شود و از آی‌پی سرور نشت نمی‌کند.
+- **🧭 قوانین**: `sudo paqctl access edit` فایل `routing.yaml` را برای خروجی‌های دلخواه (SOCKS5، HTTP، آی‌پی دوم) و قوانین بر اساس کاربر، دامنه، آی‌پی، پورت و TCP/UDP و همچنین redirect باز می‌کند ([مرجع](https://github.com/4H1R/paqet/blob/master/example/access.yaml.example)).
+- **⚡ تغییرات زنده**: افزودن، حذف یا جابه‌جایی کاربران paqet را بدون قطع شدن بقیه دوباره بارگذاری می‌کند؛ نشست کاربر حذف‌شده فوراً بسته می‌شود. فقط اولین تغییر به حالت چندکاربره paqet را ریستارت می‌کند (حدود ۱۰ تا ۱۵ ثانیه).
+- **🔒 نیاز به رمزنگاری `aes-128-gcm`** روی سرور و کلاینت‌ها (`sudo paqctl config set KCP_BLOCK=aes-128-gcm`)؛ تنها رمزی که تک‌تک بسته‌ها را احراز هویت می‌کند و تشخیص کاربران به همین وابسته است. همچنین نسخه‌ای از paqet با پشتیبانی چندکاربره لازم است (v1.0.0-alpha.22 یا جدیدتر)؛ تا وقتی کاربر وجود دارد `paqctl update` نسخه قدیمی‌تر را نصب نمی‌کند.
 
 ---
 

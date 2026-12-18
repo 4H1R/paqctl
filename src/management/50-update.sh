@@ -250,6 +250,14 @@ _download_and_install_binary() {
         return 1
     fi
 
+    chmod +x "$found_binary" 2>/dev/null || true
+    if ! _access_binary_ok "$found_binary"; then
+        log_error "This paqet build has no multi-user support, but users are configured: not installing it (they would lose access)."
+        rm -f "$tmp_file"
+        rm -rf "$tmp_extract"
+        return 1
+    fi
+
     # Stop service, replace, start
     local was_running=false
     if is_running; then
@@ -345,6 +353,10 @@ rollback_paqet() {
     fi
 
     local selected="${backups[$((choice-1))]}"
+    if ! _access_binary_ok "$selected"; then
+        log_error "$(basename "$selected") has no multi-user support, but users are configured: not restoring it."
+        return 1
+    fi
     log_info "Rolling back to: $(basename "$selected")"
 
     local was_running=false

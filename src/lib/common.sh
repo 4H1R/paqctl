@@ -349,6 +349,9 @@ transport:
     smuxbuf: ${_smuxbuf}
     streambuf: ${_streambuf}
 EOF
+        local _access_line
+        _access_line=$(_access_file_yaml)
+        [ -z "$_access_line" ] || printf '\n%s\n' "$_access_line" >> "$target_file"
     else
         _y_server=$(_escape_yaml "${REMOTE_SERVER:-}")
         local _routing_section=""
