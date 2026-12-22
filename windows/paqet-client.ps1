@@ -853,6 +853,12 @@ function Start-Gfk {
     }
 }
 
+# Get-Process has no CommandLine property in Windows PowerShell - use CIM instead
+function Get-GfkProcess {
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match "mainclient|quic_client|vio_client" }
+}
+
 function Stop-GfkClient {
     New-Item -Path "$InstallDir\.stopped" -ItemType File -Force 2>$null | Out-Null
     # Get-Process doesn't have CommandLine property - use CIM instead
@@ -931,8 +937,7 @@ function Get-ClientStatus {
         Write-Success "Paqet: RUNNING (PID: $($paqetRunning.Id))"
         Write-Info "  SOCKS5 proxy: 127.0.0.1:1080"
     }
-    $gfkRunning = Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue |
-                  Where-Object { $_.CommandLine -match "mainclient|quic_client|vio_client" }
+    $gfkRunning = Get-GfkProcess
     if ($gfkRunning) {
         $pids = ($gfkRunning | Select-Object -ExpandProperty ProcessId) -join ", "
         Write-Success "GFK: RUNNING (PIDs: $pids)"
@@ -1037,14 +1042,6 @@ function Update-Paqet {
         return $false
     }
 
-    # Stop running paqet first
-    $paqetProc = Get-Process -Name "paqet_windows_amd64" -ErrorAction SilentlyContinue
-    if ($paqetProc) {
-        Write-Info "Stopping paqet..."
-        Stop-Process -Name "paqet_windows_amd64" -Force
-        Start-Sleep -Seconds 2
-    }
-
     # Download new version
     $zipUrl = "https://github.com/4H1R/paqet/releases/download/$latestVersion/paqet-windows-amd64-$latestVersion.zip"
     $zipFile = "$env:TEMP\paqet-update.zip"
@@ -1093,6 +1090,17 @@ function Update-Paqet {
         Write-Warn "Could not backup old binary: $_"
     }
 
+    # Stop paqet only now, and keep the watchdog from starting it during the copy
+    $stoppedFlag = "$InstallDir\.stopped"
+    $wasStopped = Test-Path $stoppedFlag
+    New-Item -Path $stoppedFlag -ItemType File -Force | Out-Null
+    $paqetProc = Get-Process -Name "paqet_windows_amd64" -ErrorAction SilentlyContinue
+    if ($paqetProc) {
+        Write-Info "Stopping paqet..."
+        Stop-Process -Name "paqet_windows_amd64" -Force
+        Start-Sleep -Seconds 2
+    }
+
     # Install new binary
     try {
         Copy-Item $newBinary.FullName $PaqetExe -Force
@@ -1103,6 +1111,8 @@ function Update-Paqet {
             Copy-Item $backupPath $PaqetExe -Force -ErrorAction SilentlyContinue
         }
         return $false
+    } finally {
+        if (-not $wasStopped) { Remove-Item $stoppedFlag -Force -ErrorAction SilentlyContinue }
     }
 
     # Save version to settings
@@ -1578,10 +1588,15 @@ function Toggle-Watchdog {
         }
         $scriptPath = "$PSScriptRoot\paqet-client.ps1"
         $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -WatchdogCheck"
-        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration ([TimeSpan]::MaxValue)
+        # No duration means forever; Task Scheduler rejects [TimeSpan]::MaxValue
+        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User "NT AUTHORITY\SYSTEM" -RunLevel Highest -Force 2>$null | Out-Null
-        
+        try {
+            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User "NT AUTHORITY\SYSTEM" -RunLevel Highest -Force -ErrorAction Stop | Out-Null
+        } catch {
+            Write-Err "Could not create the watchdog task: $_"
+            return
+        }
         Save-Settings -Backend $backend -WatchdogEnabled "true"
         Write-Host "  Watchdog enabled! Windows will check health and auto-reconnect every 1m." -ForegroundColor Green
     }
@@ -1899,8 +1914,7 @@ if ($WatchdogCheck) {
         $running = Get-Process -Name "paqet_windows_amd64" -ErrorAction SilentlyContinue
         if (-not $running) { Start-Paqet }
     } elseif ($backend -eq "gfk") {
-        $running = Get-Process -Name "python" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match "gfk|quic" -or $_.CommandLine -match "gfk|quic" }
-        if (-not $running) { Start-Gfk }
+        if (-not (Get-GfkProcess)) { Start-Gfk }
     }
     exit 0
 }
