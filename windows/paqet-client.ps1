@@ -1269,7 +1269,7 @@ function Manage-ConfigString {
             if (-not (Test-Path $ConfigFile)) { Write-Err "Config file not found."; return }
             $content = Get-Content $ConfigFile -Raw
             $server = ""; $key = ""
-            if ($content -match 'server:\s*["'']?([^"''\s]+)["'']?') { $server = $Matches[1] }
+            if ($content -match '(?m)^server:\s*\n\s+addr:\s*["'']?([^"''\s]+)["'']?') { $server = $Matches[1] }
             if ($content -match 'key:\s*["'']?([^"''\s]+)["'']?') { $key = $Matches[1] }
             if (-not $server -or -not $key) { Write-Err "Could not parse server/key from config."; return }
             $rmode = Get-Setting -Key "ROUTING_MODE" -DefaultValue "socks5"
@@ -1285,6 +1285,9 @@ function Manage-ConfigString {
             }
             $socksPort = Get-Setting -Key "SOCKS_PORT" -DefaultValue "1080"
             $raw = "paqet|$ip|$port|$key|$socksPort|$rmode|$fport|$ftgt|$prof|$mtu"
+            # Like paqctl: the cipher is only added when it is not the default
+            $block = (Get-CurrentKcpValues)["block"]
+            if ($block -and $block -ne "aes") { $raw += "|$block" }
             $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($raw))
             Write-Host "  Shareable Paqet String (v2 format):" -ForegroundColor White
             Write-Host "  paqet://$b64" -ForegroundColor Green
@@ -1323,6 +1326,7 @@ function Manage-ConfigString {
                 $ftgt = if ($parts.Length -gt 6 -and $parts[6]) { $parts[6] } else { "127.0.0.1:80" }
                 $prof = if ($parts.Length -gt 7 -and $parts[7]) { $parts[7] } else { "standard" }
                 $mtu = if ($parts.Length -gt 8 -and $parts[8]) { $parts[8] } else { "1350" }
+                $block = if ($parts.Length -gt 9) { $parts[9] } else { "" }
             } else {
                 # 9-part or 10-part separate format: paqet|IP|PORT|KEY|SOCKS|RMODE|FPORT|FTGT|PROF|MTU
                 $server = "$($parts[1]):$($parts[2])"; $key = $parts[3]
@@ -1332,6 +1336,10 @@ function Manage-ConfigString {
                 $ftgt = if ($parts.Length -gt 7 -and $parts[7]) { $parts[7] } else { "127.0.0.1:80" }
                 $prof = if ($parts.Length -gt 8 -and $parts[8]) { $parts[8] } else { "standard" }
                 $mtu = if ($parts.Length -gt 9 -and $parts[9]) { $parts[9] } else { "1350" }
+                $block = if ($parts.Length -gt 10) { $parts[10] } else { "" }
+            }
+            if ($block -and $block -notin @("aes", "aes-128", "aes-128-gcm", "aes-192", "salsa20", "blowfish", "twofish", "cast5", "3des", "tea", "xtea", "xor", "sm4", "none", "null")) {
+                Write-Err "Unknown cipher in config string: $block"; return
             }
 
             Write-Info "Importing Paqet config ($server)..."
@@ -1351,7 +1359,9 @@ function Manage-ConfigString {
             $lines = @()
             foreach ($k in $existing.Keys) { $lines += "$k=`"$($existing[$k])`"" }
             [System.IO.File]::WriteAllLines("$InstallDir\settings.conf", $lines)
-            New-PaqetConfig -Server $server -SecretKey $key -RoutingMode $rmode -SocksPort $socks -ForwardPort $fport -ForwardTarget $ftgt -KcpProfile $prof -KcpMtu [int]$mtu | Out-Null
+            if (-not (New-PaqetConfig -Server $server -SecretKey $key -RoutingMode $rmode -SocksPort $socks -ForwardPort $fport -ForwardTarget $ftgt -KcpProfile $prof -KcpMtu ([int]$mtu) -KcpBlock $block)) {
+                Write-Err "Could not write the paqet configuration."; return
+            }
             Write-Success "Paqet config imported & MTU synchronized ($mtu)! Starting service..."
             Start-Paqet
         } elseif ($str -match '^gfk://(.+)$') {
