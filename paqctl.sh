@@ -5413,6 +5413,27 @@ select_performance_profile() {
     save_settings 2>/dev/null || true
 }
 
+# _apply_tuning MESSAGE [--start]
+# Write the config of every installed backend from the current settings and
+# restart the service if it is running (with --start: also if it is not).
+_apply_tuning() {
+    local msg="$1" start="${2:-}"
+    if _paqet_installed; then _write_paqet_config || return 1; fi
+    if _gfk_installed; then
+        generate_gfk_config || { log_error "Failed to write the gfw-knocker configuration"; return 1; }
+    fi
+    if [ "$start" != "--start" ] && ! is_running; then
+        log_success "$msg"
+        log_info "Service is not running; changes apply on next start."
+        return 0
+    fi
+    if ! restart_paqet; then
+        log_error "$msg, but the service failed to restart. Check logs: sudo paqctl logs"
+        return 1
+    fi
+    log_success "$msg and service restarted!"
+}
+
 tune_menu() {
     while true; do
         echo ""
@@ -5437,19 +5458,11 @@ tune_menu() {
         case "$t_choice" in
             1)
                 select_performance_profile
-                if [ -d "$INSTALL_DIR" ]; then generate_paqet_yaml "$INSTALL_DIR/config.yaml" 2>/dev/null || true; fi
-                if [ -d "$GFK_DIR" ] && [ "$BACKEND" = "gfw-knocker" ]; then generate_gfk_config 2>/dev/null || true; fi
-                if systemctl is-active --quiet paqet 2>/dev/null; then systemctl restart paqet 2>/dev/null || true; fi
-                if systemctl is-active --quiet paqet-gfk 2>/dev/null; then systemctl restart paqet-gfk 2>/dev/null || true; fi
-                log_success "Profile & MTU applied and service restarted!"
+                _apply_tuning "Profile & MTU applied"
                 ;;
             2)
                 detect_optimal_mtu
-                if [ -d "$INSTALL_DIR" ]; then generate_paqet_yaml "$INSTALL_DIR/config.yaml" 2>/dev/null || true; fi
-                if [ -d "$GFK_DIR" ] && [ "$BACKEND" = "gfw-knocker" ]; then generate_gfk_config 2>/dev/null || true; fi
-                if systemctl is-active --quiet paqet 2>/dev/null; then systemctl restart paqet 2>/dev/null || true; fi
-                if systemctl is-active --quiet paqet-gfk 2>/dev/null; then systemctl restart paqet-gfk 2>/dev/null || true; fi
-                log_success "Optimal MTU applied and service restarted!"
+                _apply_tuning "Optimal MTU applied"
                 ;;
             3)
                 if [ "${TURBO_ENABLED}" = "true" ]; then
@@ -5466,9 +5479,7 @@ tune_menu() {
                 fi
                 ;;
             5)
-                generate_paqet_yaml "$INSTALL_DIR/config.yaml"
-                restart_paqet
-                log_success "Service restarted with updated tuning!"
+                _apply_tuning "Current tuning applied" --start
                 ;;
             b|B) break ;;
             *) echo -e "  ${RED}Invalid choice${NC}" ;;
@@ -5785,19 +5796,18 @@ start_paqet() {
 
     # If both backends installed, start both
     if [ "$paqet_installed" = true ] && [ "$gfk_installed" = true ]; then
-        local started_something=false
+        local rc=0
         if ! is_paqet_running; then
-            start_paqet_backend && started_something=true
+            start_paqet_backend || rc=1
         else
             log_warn "paqet is already running"
         fi
         if ! is_gfk_running; then
-            start_gfk_backend && started_something=true
+            start_gfk_backend || rc=1
         else
             log_warn "gfw-knocker is already running"
         fi
-        [ "$started_something" = true ] && return 0
-        return 0
+        return $rc
     fi
 
     # Single backend mode - original logic

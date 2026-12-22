@@ -889,3 +889,59 @@ setup_paqet_server() {
     save_settings
     grep -qx 'KCP_NOCONGESTION="1"' "$INSTALL_DIR/settings.conf"
 }
+
+@test "tuning restarts the running service and only claims success when it worked" {
+    setup_paqet_server
+    mkdir -p "$INSTALL_DIR/bin"; touch "$INSTALL_DIR/bin/paqet"
+    RUNNING=0 RESTART=0
+    is_running() { return $RUNNING; }
+    restart_paqet() { echo RESTARTED; return $RESTART; }
+    KCP_MTU=1250
+    run _apply_tuning "Applied"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *RESTARTED*"service restarted!"* ]]
+    grep -qx '    mtu: 1250' "$INSTALL_DIR/config.yaml"
+
+    RESTART=1
+    run _apply_tuning "Applied"
+    [ "$status" -eq 1 ]
+    [[ "$output" != *"service restarted!"* ]]
+
+    # stopped stays stopped, unless asked to start
+    RESTART=0 RUNNING=1
+    run _apply_tuning "Applied"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *RESTARTED* && "$output" == *"not running"* ]]
+    run _apply_tuning "Applied" --start
+    [[ "$output" == *RESTARTED* ]]
+
+    # a config that cannot be written is not reported as applied
+    RUNNING=0 KCP_BLOCK=bogus
+    run _apply_tuning "Applied"
+    [ "$status" -eq 1 ]
+    [[ "$output" != *RESTARTED* ]]
+    grep -qx '    mtu: 1250' "$INSTALL_DIR/config.yaml"
+}
+
+@test "tuning writes the gfw-knocker config and starting both backends reports a failure" {
+    setup_paqet_server
+    mkdir -p "$INSTALL_DIR/bin" "$GFK_DIR"; touch "$GFK_DIR/quic_server.py"
+    BACKEND=gfw-knocker
+    rm "$INSTALL_DIR/config.yaml"
+    is_running() { return 0; }
+    generate_gfk_config() { touch "$GFK_DIR/written"; }
+    restart_paqet() { :; }
+    _apply_tuning "Applied"
+    [ -f "$GFK_DIR/written" ]
+    [ ! -f "$INSTALL_DIR/config.yaml" ]
+
+    touch "$INSTALL_DIR/bin/paqet"
+    is_paqet_running() { return 1; }
+    is_gfk_running() { return 1; }
+    start_paqet_backend() { return 0; }
+    start_gfk_backend() { return 1; }
+    run start_paqet
+    [ "$status" -eq 1 ]
+    start_gfk_backend() { return 0; }
+    start_paqet
+}
