@@ -9583,6 +9583,7 @@ telegram_generate_notify_script() {
 # paqctl Telegram notification daemon
 
 INSTALL_DIR="REPLACE_ME_INSTALL_DIR"
+GFK_DIR="$INSTALL_DIR/gfk"
 
 # Safe settings loader - parses key=value with validation
 _load_settings() {
@@ -9689,6 +9690,8 @@ get_main_pid() {
     fi
 }
 
+is_running() { [ -n "$(get_main_pid)" ]; }
+
 build_report() {
     local report="📊 *${BACKEND} Status Report*"$'\n'
     report+="🕐 $(date '+%Y-%m-%d %H:%M %Z')"$'\n\n'
@@ -9761,9 +9764,9 @@ except: pass
             case "$cmd" in
                 /status)  send_message "$(build_report)" ;;
                 /health)  send_message "$(/usr/local/bin/paqctl health 2>&1 | head -30)" ;;
-                /restart) /usr/local/bin/paqctl restart 2>&1; send_message "🔄 Service restarted" ;;
+                /restart) if /usr/local/bin/paqctl restart 2>&1; then send_message "🔄 Service restarted"; else send_message "❌ Service failed to restart"; fi ;;
                 /stop)    /usr/local/bin/paqctl stop 2>&1; send_message "⏹ Service stopped" ;;
-                /start)   /usr/local/bin/paqctl start 2>&1; send_message "▶️ Service started" ;;
+                /start)   if /usr/local/bin/paqctl start 2>&1; then send_message "▶️ Service started"; else send_message "❌ Service failed to start"; fi ;;
                 /version) send_message "📦 Version: ${PAQET_VERSION:-unknown} | paqctl: ${PAQCTL_VERSION:-unknown}" ;;
                 /config|/info)
                     local _ip="${REMOTE_SERVER:-${LOCAL_IP:-$(curl -s --max-time 3 https://api.ipify.org 2>/dev/null || echo 'unknown')}}"

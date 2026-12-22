@@ -1019,3 +1019,23 @@ setup_paqet_server() {
     echo "$output"
     [ -z "$(grep -vE -- '--fail|^[^:]*:[0-9]+:#' <<< "$output")" ]
 }
+
+@test "the Telegram daemon can tell whether the service is running" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"
+    telegram_generate_notify_script
+    bash -n "$INSTALL_DIR/paqctl-telegram.sh"
+    printf 'BACKEND="paqet"\nROLE="server"\nTELEGRAM_BOT_TOKEN="1:a"\nTELEGRAM_CHAT_ID="1"\n' > "$INSTALL_DIR/settings.conf"
+    # its functions only, without the polling loop
+    sed '/^# Alert state/,$d' "$INSTALL_DIR/paqctl-telegram.sh" > "$WORK/daemon.sh"
+    cat >> "$WORK/daemon.sh" << 'SH'
+get_main_pid() { echo "$FAKE_PID"; }
+ps() { :; }
+build_report
+SH
+    FAKE_PID=123 run bash "$WORK/daemon.sh"
+    [[ "$output" == *"Status: Running"* ]]
+    FAKE_PID="" run bash "$WORK/daemon.sh"
+    [[ "$output" == *"Status: Stopped"* ]]
+    [[ "$output" != *"not found"* ]]
+}
