@@ -945,3 +945,13 @@ setup_paqet_server() {
     start_gfk_backend() { return 0; }
     start_paqet
 }
+
+@test "updating one setting keeps settings.conf private" {
+    load_paqctl
+    umask 022
+    printf 'ENCRYPTION_KEY="secret"\nPAQET_VERSION="v1"\n' > "$WORK/opt/settings.conf"
+    chmod 600 "$WORK/opt/settings.conf"
+    _safe_update_setting PAQET_VERSION v2 "$WORK/opt/settings.conf"
+    grep -qx 'PAQET_VERSION="v2"' "$WORK/opt/settings.conf"
+    [ "$(stat -c %a "$WORK/opt/settings.conf")" = 600 ]
+}

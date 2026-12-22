@@ -5052,7 +5052,8 @@ _safe_update_setting() {
     if grep -q "^${key}=" "$file" 2>/dev/null; then
         local escaped_value
         escaped_value=$(_sed_escape "$value")
-        sed "s/^${key}=.*/${key}=\"${escaped_value}\"/" "$file" > "$file.tmp" 2>/dev/null && mv "$file.tmp" "$file" || true
+        # settings.conf holds the key and the bot token: never world-readable
+        (umask 077; rm -f "$file.tmp"; sed "s/^${key}=.*/${key}=\"${escaped_value}\"/" "$file" > "$file.tmp") 2>/dev/null && mv "$file.tmp" "$file" || true
     else
         echo "${key}=\"${value}\"" >> "$file" 2>/dev/null || true
     fi
