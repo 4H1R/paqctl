@@ -337,7 +337,7 @@ generate_paqet_yaml() {
     nodelay: ${KCP_NODELAY:-0}
     interval: ${KCP_INTERVAL:-20}
     resend: ${KCP_RESEND:-2}
-    nocongestion: ${KCP_NOCONGESTION:-1}"
+    nocongestion: ${KCP_NOCONGESTION:-2}"
     fi
 
     local _conn="${KCP_CONN:-2}"
@@ -345,7 +345,7 @@ generate_paqet_yaml() {
     local _sndwnd="${KCP_SNDWND:-1024}"
     local _rcvwnd="${KCP_RCVWND:-1024}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
-    local _smuxbuf="${KCP_SMUXBUF:-4194304}"
+    local _smuxbuf="${KCP_SMUXBUF:-33554432}"
     local _streambuf="${KCP_STREAMBUF:-2097152}"
     local _log_level="${LOG_LEVEL:-info}"
 
@@ -634,9 +634,9 @@ KCP_RCVWND="${KCP_RCVWND:-1024}"
 KCP_NODELAY="${KCP_NODELAY:-0}"
 KCP_INTERVAL="${KCP_INTERVAL:-20}"
 KCP_RESEND="${KCP_RESEND:-2}"
-KCP_NOCONGESTION="${KCP_NOCONGESTION:-1}"
+KCP_NOCONGESTION="${KCP_NOCONGESTION:-2}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
-KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
+KCP_SMUXBUF="${KCP_SMUXBUF:-33554432}"
 KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
 TURBO_ENABLED="${TURBO_ENABLED:-false}"
 WATCHDOG_ENABLED="${WATCHDOG_ENABLED:-false}"

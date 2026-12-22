@@ -879,7 +879,7 @@ setup_paqet_server() {
     # defaults as stored by older versions
     KCP_NODELAY=0 KCP_INTERVAL=20 KCP_RESEND=2 KCP_NOCONGESTION=0 KCP_PREV_MODE=fast2
     config_set KCP_MODE=manual
-    grep -qx '    nocongestion: 1' "$INSTALL_DIR/config.yaml"
+    grep -qx '    nocongestion: 2' "$INSTALL_DIR/config.yaml"
     [ -z "$KCP_PREV_MODE" ]
     # a server that already runs manual keeps what it has
     KCP_NOCONGESTION=0
@@ -887,7 +887,7 @@ setup_paqet_server() {
     grep -qx '    nocongestion: 0' "$INSTALL_DIR/config.yaml"
     unset KCP_NODELAY KCP_INTERVAL KCP_RESEND KCP_NOCONGESTION
     save_settings
-    grep -qx 'KCP_NOCONGESTION="1"' "$INSTALL_DIR/settings.conf"
+    grep -qx 'KCP_NOCONGESTION="2"' "$INSTALL_DIR/settings.conf"
 }
 
 @test "tuning restarts the running service and only claims success when it worked" {
@@ -1038,4 +1038,8 @@ SH
     FAKE_PID="" run bash "$WORK/daemon.sh"
     [[ "$output" == *"Status: Stopped"* ]]
     [[ "$output" != *"not found"* ]]
+}
+
+@test "mktemp templates end in X (BusyBox accepts nothing after them)" {
+    ! grep -rnE 'mktemp[^)]*XXX[^"X)]' "$ROOT/src"
 }

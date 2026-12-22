@@ -204,7 +204,7 @@ _download_and_install_binary() {
     local filename="paqet-linux-${arch}-${target_tag}.tar.gz"
     local url="https://github.com/${PAQET_REPO}/releases/download/${target_tag}/${filename}"
     local tmp_file
-    tmp_file=$(mktemp "/tmp/paqet-update-XXXXXXXX.tar.gz")
+    tmp_file=$(mktemp "/tmp/paqet-update-XXXXXXXX")
 
     log_info "Downloading ${filename}..."
     if ! curl -sL --max-time 120 --fail -o "$tmp_file" "$url"; then
@@ -398,7 +398,7 @@ rollback_paqet() {
 update_management_script() {
     local update_url="https://raw.githubusercontent.com/4H1R/paqctl/main/paqctl.sh"
     local tmp_script
-    tmp_script=$(mktemp "/tmp/paqctl-update-XXXXXXXX.sh")
+    tmp_script=$(mktemp "/tmp/paqctl-update-XXXXXXXX")
 
     log_info "Checking for management script updates..."
     if ! curl -sfL --max-time 30 --max-filesize 4194304 -o "$tmp_script" "$update_url" 2>/dev/null; then

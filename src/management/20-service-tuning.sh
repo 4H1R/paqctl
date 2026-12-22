@@ -334,16 +334,16 @@ select_performance_profile() {
     case "$p_choice" in
         2)
             _set_kcp_profile highloss; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
         3)
             _set_kcp_profile cdntunnel; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608; KCP_STREAMBUF=4194304 ;;
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=33554432; KCP_STREAMBUF=4194304 ;;
         4)
             _set_kcp_profile gaming; KCP_CONN=2; _profile_mtu=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
         *)
             _set_kcp_profile standard; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
     esac
     local _curr_mtu=$(grep -E "^KCP_MTU=" "$INSTALL_DIR/settings.conf" 2>/dev/null | cut -d'=' -f2 | tr -d '"' || echo "")
     if [ -n "$_curr_mtu" ] && [ "$_curr_mtu" -gt 0 ] 2>/dev/null; then

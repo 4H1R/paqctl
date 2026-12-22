@@ -475,7 +475,7 @@ function New-PaqetConfig {
         [string]$KcpMode = "",    # empty: keep the mode in config.yaml
         [string]$KcpBlock = "",   # empty: keep the cipher in config.yaml
         [int]$KcpSockBuf = 4194304,
-        [int]$KcpSmuxBuf = 4194304
+        [int]$KcpSmuxBuf = 33554432
     )
 
     # Validate TCP flags (uppercase letters F,S,R,P,A,U,E,C, optionally comma-separated)
@@ -492,15 +492,15 @@ function New-PaqetConfig {
     switch ($KcpProfile.ToLower()) {
         "highloss" {
             $KcpConn = 4; $profileMtu = 1300; $KcpSndWnd = 1024; $KcpRcvWnd = 1024
-            $KcpSockBuf = 4194304; $KcpSmuxBuf = 4194304
+            $KcpSockBuf = 4194304; $KcpSmuxBuf = 33554432
         }
         "cdntunnel" {
             $KcpConn = 8; $profileMtu = 1400; $KcpSndWnd = 2048; $KcpRcvWnd = 2048
-            $KcpSockBuf = 8388608; $KcpSmuxBuf = 8388608
+            $KcpSockBuf = 8388608; $KcpSmuxBuf = 33554432
         }
         "gaming" {
             $KcpConn = 2; $profileMtu = 1200; $KcpSndWnd = 512; $KcpRcvWnd = 512
-            $KcpSockBuf = 4194304; $KcpSmuxBuf = 4194304
+            $KcpSockBuf = 4194304; $KcpSmuxBuf = 33554432
         }
     }
     $existingMtu = Get-Setting -Key "KCP_MTU" -DefaultValue ""
@@ -1489,19 +1489,19 @@ function Select-PerformanceProfile {
     $pChoice = Read-Host "  Select Profile [1-4, default: 1]"
     if (-not $pChoice) { $pChoice = "1" }
     $profile = "standard"; $conn = "2"; $mtu = "1350"; $sndwnd = "1024"; $rcvwnd = "1024"
-    $sockbuf = "4194304"; $smuxbuf = "4194304"
+    $sockbuf = "4194304"; $smuxbuf = "33554432"
     switch ($pChoice) {
         "2" {
             $profile = "highloss"; $conn = "4"; $mtu = "1300"; $sndwnd = "1024"; $rcvwnd = "1024"
-            $sockbuf = "4194304"; $smuxbuf = "4194304"
+            $sockbuf = "4194304"; $smuxbuf = "33554432"
         }
         "3" {
             $profile = "cdntunnel"; $conn = "8"; $mtu = "1400"; $sndwnd = "2048"; $rcvwnd = "2048"
-            $sockbuf = "8388608"; $smuxbuf = "8388608"
+            $sockbuf = "8388608"; $smuxbuf = "33554432"
         }
         "4" {
             $profile = "gaming"; $conn = "2"; $mtu = "1200"; $sndwnd = "512"; $rcvwnd = "512"
-            $sockbuf = "4194304"; $smuxbuf = "4194304"
+            $sockbuf = "4194304"; $smuxbuf = "33554432"
         }
     }
     $kcpMode = Get-ProfileKcpMode -NewProfile $profile

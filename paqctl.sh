@@ -405,7 +405,7 @@ generate_paqet_yaml() {
     nodelay: ${KCP_NODELAY:-0}
     interval: ${KCP_INTERVAL:-20}
     resend: ${KCP_RESEND:-2}
-    nocongestion: ${KCP_NOCONGESTION:-1}"
+    nocongestion: ${KCP_NOCONGESTION:-2}"
     fi
 
     local _conn="${KCP_CONN:-2}"
@@ -413,7 +413,7 @@ generate_paqet_yaml() {
     local _sndwnd="${KCP_SNDWND:-1024}"
     local _rcvwnd="${KCP_RCVWND:-1024}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
-    local _smuxbuf="${KCP_SMUXBUF:-4194304}"
+    local _smuxbuf="${KCP_SMUXBUF:-33554432}"
     local _streambuf="${KCP_STREAMBUF:-2097152}"
     local _log_level="${LOG_LEVEL:-info}"
 
@@ -702,9 +702,9 @@ KCP_RCVWND="${KCP_RCVWND:-1024}"
 KCP_NODELAY="${KCP_NODELAY:-0}"
 KCP_INTERVAL="${KCP_INTERVAL:-20}"
 KCP_RESEND="${KCP_RESEND:-2}"
-KCP_NOCONGESTION="${KCP_NOCONGESTION:-1}"
+KCP_NOCONGESTION="${KCP_NOCONGESTION:-2}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
-KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
+KCP_SMUXBUF="${KCP_SMUXBUF:-33554432}"
 KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
 TURBO_ENABLED="${TURBO_ENABLED:-false}"
 WATCHDOG_ENABLED="${WATCHDOG_ENABLED:-false}"
@@ -1153,7 +1153,7 @@ download_paqet() {
         return 1
     fi
     local tmp_file
-    tmp_file=$(mktemp "/tmp/paqet-download-XXXXXXXX.${ext}") || { log_error "Failed to create temp file"; return 1; }
+    tmp_file=$(mktemp "/tmp/paqet-download-XXXXXXXX") || { log_error "Failed to create temp file"; return 1; }
 
     # Try curl first, fallback to wget
     local download_ok=false
@@ -2277,16 +2277,16 @@ _wizard_paqet() {
     case "$p_choice" in
         2)
             _set_kcp_profile highloss; KCP_CONN=4; KCP_MTU=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432 ;;
         3)
             _set_kcp_profile cdntunnel; KCP_CONN=8; KCP_MTU=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608 ;;
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=33554432 ;;
         4)
             _set_kcp_profile gaming; KCP_CONN=2; KCP_MTU=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432 ;;
         *)
             _set_kcp_profile standard; KCP_CONN=2; KCP_MTU=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432 ;;
     esac
 
     # Generate YAML config
@@ -3385,7 +3385,7 @@ generate_paqet_yaml() {
     nodelay: ${KCP_NODELAY:-0}
     interval: ${KCP_INTERVAL:-20}
     resend: ${KCP_RESEND:-2}
-    nocongestion: ${KCP_NOCONGESTION:-1}"
+    nocongestion: ${KCP_NOCONGESTION:-2}"
     fi
 
     local _conn="${KCP_CONN:-2}"
@@ -3393,7 +3393,7 @@ generate_paqet_yaml() {
     local _sndwnd="${KCP_SNDWND:-1024}"
     local _rcvwnd="${KCP_RCVWND:-1024}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
-    local _smuxbuf="${KCP_SMUXBUF:-4194304}"
+    local _smuxbuf="${KCP_SMUXBUF:-33554432}"
     local _streambuf="${KCP_STREAMBUF:-2097152}"
     local _log_level="${LOG_LEVEL:-info}"
 
@@ -3682,9 +3682,9 @@ KCP_RCVWND="${KCP_RCVWND:-1024}"
 KCP_NODELAY="${KCP_NODELAY:-0}"
 KCP_INTERVAL="${KCP_INTERVAL:-20}"
 KCP_RESEND="${KCP_RESEND:-2}"
-KCP_NOCONGESTION="${KCP_NOCONGESTION:-1}"
+KCP_NOCONGESTION="${KCP_NOCONGESTION:-2}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
-KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
+KCP_SMUXBUF="${KCP_SMUXBUF:-33554432}"
 KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
 TURBO_ENABLED="${TURBO_ENABLED:-false}"
 WATCHDOG_ENABLED="${WATCHDOG_ENABLED:-false}"
@@ -4133,7 +4133,7 @@ download_paqet() {
         return 1
     fi
     local tmp_file
-    tmp_file=$(mktemp "/tmp/paqet-download-XXXXXXXX.${ext}") || { log_error "Failed to create temp file"; return 1; }
+    tmp_file=$(mktemp "/tmp/paqet-download-XXXXXXXX") || { log_error "Failed to create temp file"; return 1; }
 
     # Try curl first, fallback to wget
     local download_ok=false
@@ -5395,16 +5395,16 @@ select_performance_profile() {
     case "$p_choice" in
         2)
             _set_kcp_profile highloss; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
         3)
             _set_kcp_profile cdntunnel; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608; KCP_STREAMBUF=4194304 ;;
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=33554432; KCP_STREAMBUF=4194304 ;;
         4)
             _set_kcp_profile gaming; KCP_CONN=2; _profile_mtu=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
         *)
             _set_kcp_profile standard; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
     esac
     local _curr_mtu=$(grep -E "^KCP_MTU=" "$INSTALL_DIR/settings.conf" 2>/dev/null | cut -d'=' -f2 | tr -d '"' || echo "")
     if [ -n "$_curr_mtu" ] && [ "$_curr_mtu" -gt 0 ] 2>/dev/null; then
@@ -7180,7 +7180,7 @@ _download_and_install_binary() {
     local filename="paqet-linux-${arch}-${target_tag}.tar.gz"
     local url="https://github.com/${PAQET_REPO}/releases/download/${target_tag}/${filename}"
     local tmp_file
-    tmp_file=$(mktemp "/tmp/paqet-update-XXXXXXXX.tar.gz")
+    tmp_file=$(mktemp "/tmp/paqet-update-XXXXXXXX")
 
     log_info "Downloading ${filename}..."
     if ! curl -sL --max-time 120 --fail -o "$tmp_file" "$url"; then
@@ -7374,7 +7374,7 @@ rollback_paqet() {
 update_management_script() {
     local update_url="https://raw.githubusercontent.com/4H1R/paqctl/main/paqctl.sh"
     local tmp_script
-    tmp_script=$(mktemp "/tmp/paqctl-update-XXXXXXXX.sh")
+    tmp_script=$(mktemp "/tmp/paqctl-update-XXXXXXXX")
 
     log_info "Checking for management script updates..."
     if ! curl -sfL --max-time 30 --max-filesize 4194304 -o "$tmp_script" "$update_url" 2>/dev/null; then
@@ -10773,7 +10773,7 @@ EOF
     paqctl config set LISTEN_PORT=9443
     paqctl config set KCP_MTU=1200 SOCKS_PORT=1081
     paqctl config set KCP_MODE=fast2      (normal, fast, fast2, fast3 or manual)
-    paqctl config set KCP_BLOCK=aes-128-gcm KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304
+    paqctl config set KCP_BLOCK=aes-128-gcm KCP_SMUXBUF=33554432 KCP_STREAMBUF=4194304
     paqctl config set LOG_LEVEL=warn
   KCP_BLOCK must match the peer. If unset, the current YAML cipher is kept
   (new installs default to aes). Buffer sizes are in bytes, minimum 1024.
@@ -11148,7 +11148,7 @@ config_set() {
             # Older versions stored these defaults, with KCP's congestion window on
             if [ "$v" = "manual" ] && [ "${old:-$yaml_mode}" != "manual" ] && \
                [ "$KCP_NODELAY/$KCP_INTERVAL/$KCP_RESEND/$KCP_NOCONGESTION" = "0/20/2/0" ]; then
-                KCP_NOCONGESTION=1
+                KCP_NOCONGESTION=2
             fi
         fi
     done

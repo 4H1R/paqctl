@@ -22,7 +22,7 @@ download_paqet() {
         return 1
     fi
     local tmp_file
-    tmp_file=$(mktemp "/tmp/paqet-download-XXXXXXXX.${ext}") || { log_error "Failed to create temp file"; return 1; }
+    tmp_file=$(mktemp "/tmp/paqet-download-XXXXXXXX") || { log_error "Failed to create temp file"; return 1; }
 
     # Try curl first, fallback to wget
     local download_ok=false

@@ -194,7 +194,7 @@ EOF
     paqctl config set LISTEN_PORT=9443
     paqctl config set KCP_MTU=1200 SOCKS_PORT=1081
     paqctl config set KCP_MODE=fast2      (normal, fast, fast2, fast3 or manual)
-    paqctl config set KCP_BLOCK=aes-128-gcm KCP_SMUXBUF=8388608 KCP_STREAMBUF=4194304
+    paqctl config set KCP_BLOCK=aes-128-gcm KCP_SMUXBUF=33554432 KCP_STREAMBUF=4194304
     paqctl config set LOG_LEVEL=warn
   KCP_BLOCK must match the peer. If unset, the current YAML cipher is kept
   (new installs default to aes). Buffer sizes are in bytes, minimum 1024.
@@ -569,7 +569,7 @@ config_set() {
             # Older versions stored these defaults, with KCP's congestion window on
             if [ "$v" = "manual" ] && [ "${old:-$yaml_mode}" != "manual" ] && \
                [ "$KCP_NODELAY/$KCP_INTERVAL/$KCP_RESEND/$KCP_NOCONGESTION" = "0/20/2/0" ]; then
-                KCP_NOCONGESTION=1
+                KCP_NOCONGESTION=2
             fi
         fi
     done
