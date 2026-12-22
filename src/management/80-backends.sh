@@ -53,9 +53,11 @@ switch_backend() {
 
     # Setup firewall and start new backend
     _apply_firewall
-    start_paqet
-
-    log_success "Switched to ${new_backend}"
+    if start_paqet; then
+        log_success "Switched to ${new_backend}"
+    else
+        log_error "Switched to ${new_backend}, but it did not start"
+    fi
     read -n 1 -s -r -p "  Press any key..." < /dev/tty || true
 }
 
@@ -330,7 +332,10 @@ _install_paqet_components() {
         tmp_conf=$(mktemp "$INSTALL_DIR/config.yaml.XXXXXXXX") || { log_error "Failed to create temp file"; return 1; }
         chmod 600 "$tmp_conf" 2>/dev/null
 
-        INTERFACE="$_iface" LOCAL_IP="$_local_ip" GATEWAY_MAC="$_gw_mac" ENCRYPTION_KEY="$_key" generate_paqet_yaml "$tmp_conf"
+        if ! INTERFACE="$_iface" LOCAL_IP="$_local_ip" GATEWAY_MAC="$_gw_mac" ENCRYPTION_KEY="$_key" generate_paqet_yaml "$tmp_conf"; then
+            rm -f "$tmp_conf"
+            return 1
+        fi
 
         if ! mv "$tmp_conf" "$INSTALL_DIR/config.yaml"; then
             log_error "Failed to save config.yaml"

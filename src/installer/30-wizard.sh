@@ -391,10 +391,11 @@ generate_config() {
     # Set permissions on temp file before writing (fixes race condition)
     chmod 600 "$tmp_conf" 2>/dev/null
 
-    (
-    umask 077
-    generate_paqet_yaml "$tmp_conf"
-    )
+    if ! (umask 077; generate_paqet_yaml "$tmp_conf"); then
+        log_error "Failed to generate config.yaml"
+        rm -f "$tmp_conf"
+        return 1
+    fi
     if ! mv "$tmp_conf" "$INSTALL_DIR/config.yaml"; then
         log_error "Failed to save configuration file"
         rm -f "$tmp_conf"
