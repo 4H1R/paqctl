@@ -17,7 +17,7 @@ update_gfk() {
     local f changed=false
     # Download server scripts
     for f in $server_files; do
-        if ! curl -sL "$GFK_RAW_URL/server/$f" -o "$tmp_dir/$f"; then
+        if ! curl -sfL "$GFK_RAW_URL/server/$f" -o "$tmp_dir/$f"; then
             log_error "Failed to download $f"
             rm -rf "$tmp_dir"
             return 1
@@ -28,7 +28,7 @@ update_gfk() {
     done
     # Download client scripts
     for f in $client_files; do
-        if ! curl -sL "$GFK_RAW_URL/client/$f" -o "$tmp_dir/$f"; then
+        if ! curl -sfL "$GFK_RAW_URL/client/$f" -o "$tmp_dir/$f"; then
             log_error "Failed to download $f"
             rm -rf "$tmp_dir"
             return 1
@@ -199,12 +199,7 @@ except: pass
 _download_and_install_binary() {
     local target_tag="$1"
     local arch
-    arch=$(uname -m)
-    case "$arch" in
-        x86_64|amd64) arch="amd64" ;;
-        aarch64|arm64) arch="arm64" ;;
-        *) log_error "Unsupported architecture: $arch"; return 1 ;;
-    esac
+    arch=$(detect_arch) || return 1
 
     local filename="paqet-linux-${arch}-${target_tag}.tar.gz"
     local url="https://github.com/${PAQET_REPO}/releases/download/${target_tag}/${filename}"
@@ -297,6 +292,7 @@ _download_and_install_binary() {
             cp "$latest_backup" "$INSTALL_DIR/bin/paqet"
             chmod +x "$INSTALL_DIR/bin/paqet"
             log_error "Update failed — previous version restored"
+            [ "$was_running" = true ] && start_paqet
             return 1
         fi
         log_error "Update failed and no backup available"

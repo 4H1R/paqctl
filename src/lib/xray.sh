@@ -27,7 +27,7 @@ install_xray() {
     # Use official Xray install script with pinned version for stability
     local tmp_script
     tmp_script=$(mktemp)
-    if ! curl -sL https://github.com/XTLS/Xray-install/raw/main/install-release.sh -o "$tmp_script"; then
+    if ! curl -sfL https://github.com/XTLS/Xray-install/raw/main/install-release.sh -o "$tmp_script"; then
         log_error "Failed to download Xray installer"
         rm -f "$tmp_script"
         return 1

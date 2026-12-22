@@ -229,7 +229,7 @@ install_microsocks() {
     [ "$PKG_MANAGER" = "apk" ] && { [ -f /usr/include/stdio.h ] || install_package musl-dev || true; }
     local tmp_dir
     tmp_dir=$(mktemp -d)
-    if ! curl -sL "https://github.com/${MICROSOCKS_REPO}/archive/refs/heads/master.tar.gz" -o "$tmp_dir/microsocks.tar.gz"; then
+    if ! curl -sfL "https://github.com/${MICROSOCKS_REPO}/archive/refs/heads/master.tar.gz" -o "$tmp_dir/microsocks.tar.gz"; then
         log_error "Failed to download microsocks"
         rm -rf "$tmp_dir"
         return 1
@@ -269,7 +269,7 @@ download_gfk() {
     local server_files="mainserver.py quic_server.py vio_server.py"
     local f
     for f in $server_files; do
-        if ! curl -sL "$GFK_RAW_URL/server/$f" -o "$GFK_DIR/$f"; then
+        if ! curl -sfL "$GFK_RAW_URL/server/$f" -o "$GFK_DIR/$f"; then
             log_error "Failed to download $f"
             return 1
         fi
@@ -277,7 +277,7 @@ download_gfk() {
     # Download client scripts from gfk/client/
     local client_files="mainclient.py quic_client.py vio_client.py"
     for f in $client_files; do
-        if ! curl -sL "$GFK_RAW_URL/client/$f" -o "$GFK_DIR/$f"; then
+        if ! curl -sfL "$GFK_RAW_URL/client/$f" -o "$GFK_DIR/$f"; then
             log_error "Failed to download $f"
             return 1
         fi

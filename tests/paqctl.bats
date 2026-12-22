@@ -992,3 +992,30 @@ setup_paqet_server() {
     config_set KCP_MTU=1234
     grep -qE '^quic_mtu *= *1234' "$GFK_DIR/parameters.py"
 }
+
+@test "a paqet update that does not run is undone and the service comes back" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt" BACKUP_DIR="$WORK/opt/backups" PAQET_VERSION=v1.0.0
+    mkdir -p "$INSTALL_DIR/bin" "$WORK/new"
+    printf '#!/bin/sh\necho old\n' > "$INSTALL_DIR/bin/paqet"; chmod +x "$INSTALL_DIR/bin/paqet"
+    { printf '#!/bin/sh\nexit 1\n'; head -c 4000 /dev/urandom | base64; } > "$WORK/new/paqet_linux_arm32"
+    tar -czf "$WORK/new.tar.gz" -C "$WORK/new" paqet_linux_arm32
+    uname() { echo armv7l; }   # released, but refused by older updates
+    curl() {
+        while [ $# -gt 0 ]; do [ "$1" = "-o" ] && { cp "$WORK/new.tar.gz" "$2"; return; }; shift; done
+    }
+    is_running() { return 0; }
+    stop_paqet() { echo STOPPED; }
+    start_paqet() { echo STARTED; }
+    run _download_and_install_binary v2.0.0
+    echo "$output"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *STOPPED*STARTED* ]]
+    [ "$("$INSTALL_DIR/bin/paqet")" = old ]
+}
+
+@test "script downloads fail on HTTP errors instead of saving the error page" {
+    run grep -rnE 'curl -s?L ' "$ROOT/src/lib" "$ROOT/src/management" "$ROOT/src/installer"
+    echo "$output"
+    [ -z "$(grep -vE -- '--fail|^[^:]*:[0-9]+:#' <<< "$output")" ]
+}
