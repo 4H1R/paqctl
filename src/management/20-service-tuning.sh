@@ -64,11 +64,8 @@ is_gfk_running() {
 
 apply_turbo_mode() {
     log_info "Applying OS Kernel Turbo Mode (BBR + 32MB Buffers)..."
-    local sysctl_conf="/etc/sysctl.d/99-paqctl-turbo.conf"
-    if [ ! -f "$sysctl_conf" ] && [ -f "/etc/sysctl.conf" ]; then
-        sysctl_conf="/etc/sysctl.conf"
-    fi
-    cat > /tmp/99-paqctl-turbo.conf << 'EOF'
+    local turbo_conf
+    turbo_conf=$(cat << 'EOF'
 # Paqctl v1.1.0 Turbo Mode - High Performance Network Stack
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
@@ -87,11 +84,11 @@ net.ipv4.tcp_fastopen = 3
 net.ipv4.tcp_mtu_probing = 1
 fs.file-max = 2097152
 EOF
+)
     if [ -d "/etc/sysctl.d" ]; then
-        mv /tmp/99-paqctl-turbo.conf /etc/sysctl.d/99-paqctl-turbo.conf 2>/dev/null || true
-    else
-        cat /tmp/99-paqctl-turbo.conf >> /etc/sysctl.conf 2>/dev/null || true
-        rm -f /tmp/99-paqctl-turbo.conf
+        printf '%s\n' "$turbo_conf" > /etc/sysctl.d/99-paqctl-turbo.conf
+    elif ! grep -q '^# Paqctl .* Turbo Mode' /etc/sysctl.conf 2>/dev/null; then
+        printf '%s\n' "$turbo_conf" >> /etc/sysctl.conf
     fi
     sysctl --system &>/dev/null || sysctl -p &>/dev/null || true
 
@@ -111,7 +108,8 @@ LimitNOFILE=${max_nofile}
 LimitNPROC=51200
 EOF
         systemctl daemon-reload 2>/dev/null || true
-        systemctl restart paqctl.service 2>/dev/null || true
+        # Only picks up the new limits; a stopped service stays stopped
+        systemctl try-restart paqctl.service 2>/dev/null || true
     else
         mkdir -p /etc/security/limits.d 2>/dev/null || true
         cat > /etc/security/limits.d/99-paqctl.conf << EOF
@@ -121,22 +119,28 @@ root soft nofile ${max_nofile}
 root hard nofile ${max_nofile}
 EOF
         ulimit -n "${max_nofile}" 2>/dev/null || true
-        restart_paqet 2>/dev/null || true
+        if is_running; then restart_paqet 2>/dev/null || true; fi
     fi
 
     TURBO_ENABLED="true"
     save_settings 2>/dev/null || true
-    log_success "Kernel Turbo Mode enabled! BBR congestion control and 32MB buffers active."
+    if [ "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)" = "bbr" ]; then
+        log_success "Kernel Turbo Mode enabled! BBR congestion control and 32MB buffers active."
+    else
+        log_warn "Kernel Turbo Mode settings saved, but BBR is not active (kernel or container without BBR support)."
+    fi
 }
 
 remove_turbo_mode() {
     log_info "Removing OS Kernel Turbo Mode..."
     rm -f /etc/sysctl.d/99-paqctl-turbo.conf /etc/security/limits.d/99-paqctl.conf 2>/dev/null || true
-    rm -rf /etc/systemd/system/paqctl.service.d 2>/dev/null || true
+    # Leave drop-ins the admin added
+    rm -f /etc/systemd/system/paqctl.service.d/limits.conf 2>/dev/null || true
+    rmdir /etc/systemd/system/paqctl.service.d 2>/dev/null || true
     if command -v systemctl &>/dev/null && [ -d /run/systemd/system ]; then
         systemctl daemon-reload 2>/dev/null || true
-        systemctl restart paqctl.service 2>/dev/null || true
-    else
+        systemctl try-restart paqctl.service 2>/dev/null || true
+    elif is_running; then
         restart_paqet 2>/dev/null || true
     fi
     TURBO_ENABLED="false"

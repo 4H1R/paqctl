@@ -206,7 +206,10 @@ main() {
     # Step 7: Start the service
     log_info "Step 7/7: Starting ${BACKEND}..."
     if command -v systemctl &>/dev/null && [ -d /run/systemd/system ]; then
-        systemctl start paqctl.service 2>/dev/null
+        # restart, not start: a reinstall may find the old configuration still running
+        systemctl restart paqctl.service 2>/dev/null || log_warn "The service did not start. Check: sudo paqctl logs"
+    else
+        /usr/local/bin/paqctl restart || log_warn "The service did not start. Check: sudo paqctl logs"
     fi
 
     sleep 2
