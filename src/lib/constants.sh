@@ -2,10 +2,10 @@
 # Versions, repositories and colours shared by the installer and the management script.
 # INSTALL_DIR must be set before this file is included.
 
-VERSION="1.4.1"
+VERSION="1.4.2"
 
 # Pinned versions for stability (update these after testing new releases)
-PAQET_VERSION_PINNED="v1.0.0-alpha.22"
+PAQET_VERSION_PINNED="v1.0.0-alpha.23"
 XRAY_VERSION_PINNED="v26.2.4"
 GFK_VERSION_PINNED="v1.0.0"
 
