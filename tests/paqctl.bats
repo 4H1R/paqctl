@@ -795,3 +795,97 @@ CONF
     ! _access_valid_iface Proton
     ! _access_valid_iface sixteen-chars-xx
 }
+
+# config.yaml has this KCP mode
+yaml_mode_is() { grep -qx "    mode: \"$1\"" "$INSTALL_DIR/config.yaml"; }
+
+# Common paqet settings, saved and generated like an existing server
+setup_paqet_server() {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt"; GFK_DIR="$WORK/opt/gfk"
+    BACKEND=paqet ROLE=server LISTEN_PORT=8443 INTERFACE=eth0 LOCAL_IP=203.0.113.5
+    GATEWAY_MAC=aa:bb:cc:dd:ee:ff ENCRYPTION_KEY=0123456789abcdef
+    unset KCP_MODE KCP_PREV_MODE KCP_PROFILE KCP_BLOCK KCP_NODELAY KCP_INTERVAL KCP_RESEND KCP_NOCONGESTION
+    generate_paqet_yaml "$INSTALL_DIR/config.yaml"
+}
+
+@test "gaming profile runs fast3 and leaving it restores the mode it replaced" {
+    setup_paqet_server
+    for mode in fast fast2 normal; do
+        KCP_PROFILE=standard KCP_MODE="" KCP_PREV_MODE=""
+        generate_paqet_yaml "$WORK/opt/new.yaml"
+        sed "s/^    mode: .*/    mode: \"$mode\"/" "$WORK/opt/new.yaml" > "$INSTALL_DIR/config.yaml"
+
+        # picked twice: must not remember its own fast3
+        for _ in 1 2; do
+            _set_kcp_profile gaming
+            save_settings; KCP_MODE="" KCP_PREV_MODE="" KCP_PROFILE=""; _load_settings
+            _write_paqet_config
+            yaml_mode_is fast3
+        done
+        _set_kcp_profile highloss
+        save_settings; _load_settings; _write_paqet_config
+        yaml_mode_is "$mode"
+        [ -z "$KCP_PREV_MODE" ]
+        [ "$KCP_PROFILE" = highloss ]
+    done
+}
+
+@test "non-gaming profiles keep the mode, cipher and key of an existing server" {
+    setup_paqet_server
+    sed -i 's/mode: "fast"/mode: "fast2"/; s/block: "aes"/block: "aes-128-gcm"/' "$INSTALL_DIR/config.yaml"
+    for p in standard cdntunnel highloss; do
+        _set_kcp_profile "$p"; save_settings; _load_settings; _write_paqet_config
+        yaml_mode_is fast2
+    done
+    # a fast3 the user set themselves is not undone either
+    KCP_MODE=fast3; _set_kcp_profile standard; [ "$KCP_MODE" = fast3 ]
+    # ... nor lost by a visit to gaming
+    _set_kcp_profile gaming; _set_kcp_profile standard; [ "$KCP_MODE" = fast3 ]
+    grep -qx '    block: "aes-128-gcm"' "$INSTALL_DIR/config.yaml"
+    grep -qx '    key: "0123456789abcdef"' "$INSTALL_DIR/config.yaml"
+}
+
+@test "a server with an old gaming profile keeps its mode when regenerated" {
+    setup_paqet_server
+    KCP_PROFILE=gaming KCP_NODELAY=1 KCP_INTERVAL=10 KCP_RESEND=2 KCP_NOCONGESTION=1
+    save_settings; _load_settings; _write_paqet_config
+    yaml_mode_is fast
+    _set_kcp_profile standard; _write_paqet_config
+    yaml_mode_is fast
+}
+
+@test "hand-written manual KCP values survive regeneration and a visit to gaming" {
+    setup_paqet_server
+    printf 'transport:\n  kcp:\n    mode: "manual"\n    nodelay: 1\n    interval: 15\n    resend: 3\n    nocongestion: 1\n    block: "aes"\n' > "$INSTALL_DIR/config.yaml"
+    KCP_NODELAY=0 KCP_INTERVAL=20 KCP_RESEND=2 KCP_NOCONGESTION=0
+    check_manual() {
+        yaml_mode_is manual
+        for l in "nodelay: 1" "interval: 15" "resend: 3" "nocongestion: 1"; do
+            grep -qx "    $l" "$INSTALL_DIR/config.yaml" || return 1
+        done
+    }
+    _write_paqet_config; check_manual
+    _set_kcp_profile gaming; save_settings; _load_settings; _write_paqet_config; yaml_mode_is fast3
+    ! grep -q 'nodelay:' "$INSTALL_DIR/config.yaml"
+    _set_kcp_profile standard; save_settings; _load_settings; _write_paqet_config; check_manual
+}
+
+@test "manual mode never turns KCP's congestion window on by default" {
+    setup_paqet_server
+    backup_config() { return 1; }
+    is_running() { return 1; }
+    mkdir -p "$INSTALL_DIR/bin"; touch "$INSTALL_DIR/bin/paqet"
+    # defaults as stored by older versions
+    KCP_NODELAY=0 KCP_INTERVAL=20 KCP_RESEND=2 KCP_NOCONGESTION=0 KCP_PREV_MODE=fast2
+    config_set KCP_MODE=manual
+    grep -qx '    nocongestion: 1' "$INSTALL_DIR/config.yaml"
+    [ -z "$KCP_PREV_MODE" ]
+    # a server that already runs manual keeps what it has
+    KCP_NOCONGESTION=0
+    config_set KCP_MODE=manual
+    grep -qx '    nocongestion: 0' "$INSTALL_DIR/config.yaml"
+    unset KCP_NODELAY KCP_INTERVAL KCP_RESEND KCP_NOCONGESTION
+    save_settings
+    grep -qx 'KCP_NOCONGESTION="1"' "$INSTALL_DIR/settings.conf"
+}

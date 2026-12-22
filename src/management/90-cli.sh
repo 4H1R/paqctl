@@ -550,7 +550,8 @@ config_set() {
         stop_paqet
     fi
 
-    local old shown_old shown_new
+    local old shown_old shown_new yaml_mode
+    yaml_mode=$(_current_kcp_mode)
     for ((i = 0; i < ${#keys[@]}; i++)); do
         k="${keys[$i]}"; v="${vals[$i]}"
         old="${!k:-}"
@@ -560,6 +561,15 @@ config_set() {
             shown_old=$(_mask_secret "$old"); shown_new=$(_mask_secret "$v")
         fi
         log_info "${k}: ${shown_old:-<empty>} → ${shown_new}"
+        if [ "$k" = "KCP_MODE" ]; then
+            # A mode set by hand is not one the gaming profile should undo
+            KCP_PREV_MODE=""
+            # Older versions stored these defaults, with KCP's congestion window on
+            if [ "$v" = "manual" ] && [ "${old:-$yaml_mode}" != "manual" ] && \
+               [ "$KCP_NODELAY/$KCP_INTERVAL/$KCP_RESEND/$KCP_NOCONGESTION" = "0/20/2/0" ]; then
+                KCP_NOCONGESTION=1
+            fi
+        fi
     done
 
     local result=0

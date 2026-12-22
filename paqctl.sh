@@ -321,16 +321,50 @@ _escape_yaml() {
     printf '%s' "$s"
 }
 
-# KCP mode in the current config.yaml (transport.kcp.mode), if any
-_current_kcp_mode() {
+# _current_kcp_value KEY  - transport.kcp.KEY in the current config.yaml, if any
+_current_kcp_value() {
     [ -f "$INSTALL_DIR/config.yaml" ] || return 0
-    awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    mode:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
+    awk -v key="$1:" '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    [^ ]/ && $1 == key {gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
 }
 
+_current_kcp_mode() { _current_kcp_value mode; }
+
 # Preserve hand-configured encryption when upgrading older settings.conf files.
-_current_kcp_block() {
-    [ -f "$INSTALL_DIR/config.yaml" ] || return 0
-    awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    block:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
+_current_kcp_block() { _current_kcp_value block; }
+
+# A manual mode that only config.yaml knows about was set by hand there, and so
+# were its timing values: take them over, settings.conf only has defaults.
+_adopt_manual_kcp_values() {
+    [ -z "${KCP_MODE:-}" ] && [ "$(_current_kcp_mode)" = "manual" ] || return 0
+    local _v
+    _v=$(_current_kcp_value nodelay);      [[ "$_v" =~ ^[0-9]+$ ]] && KCP_NODELAY="$_v"
+    _v=$(_current_kcp_value interval);     [[ "$_v" =~ ^[0-9]+$ ]] && KCP_INTERVAL="$_v"
+    _v=$(_current_kcp_value resend);       [[ "$_v" =~ ^[0-9]+$ ]] && KCP_RESEND="$_v"
+    _v=$(_current_kcp_value nocongestion); [[ "$_v" =~ ^[0-9]+$ ]] && KCP_NOCONGESTION="$_v"
+    return 0
+}
+
+# _set_kcp_profile NAME  - record a profile the user picked, and the KCP mode
+# that goes with it. Gaming runs fast3 and remembers the mode it replaced in
+# KCP_PREV_MODE; leaving gaming brings that mode back. The other profiles have
+# no mode of their own, so they never touch one the user chose.
+_set_kcp_profile() {
+    local _new="$1" _cur="${KCP_MODE:-}"
+    [ -n "$_cur" ] || _cur=$(_current_kcp_mode)
+    _cur="${_cur:-fast}"
+    if [ "$_new" = "gaming" ]; then
+        if [ "${KCP_PROFILE:-}" != "gaming" ] || [ "$_cur" != "fast3" ]; then
+            _adopt_manual_kcp_values
+            KCP_PREV_MODE="$_cur"
+        fi
+        KCP_MODE="fast3"
+    else
+        if [ "$_cur" = "fast3" ] && { [ "${KCP_PROFILE:-}" = "gaming" ] || [ -n "${KCP_PREV_MODE:-}" ]; }; then
+            KCP_MODE="${KCP_PREV_MODE:-fast}"
+        fi
+        KCP_PREV_MODE=""
+    fi
+    KCP_PROFILE="$_new"
 }
 
 _valid_kcp_block() {
@@ -364,21 +398,20 @@ generate_paqet_yaml() {
     # nodelay/interval/resend/nocongestion only take effect in manual mode
     local _manual=""
     if [ "$_mode" = "manual" ]; then
+        local KCP_NODELAY="${KCP_NODELAY:-}" KCP_INTERVAL="${KCP_INTERVAL:-}" \
+              KCP_RESEND="${KCP_RESEND:-}" KCP_NOCONGESTION="${KCP_NOCONGESTION:-}"
+        _adopt_manual_kcp_values
         _manual="
     nodelay: ${KCP_NODELAY:-0}
     interval: ${KCP_INTERVAL:-20}
     resend: ${KCP_RESEND:-2}
-    nocongestion: ${KCP_NOCONGESTION:-0}"
+    nocongestion: ${KCP_NOCONGESTION:-1}"
     fi
 
     local _conn="${KCP_CONN:-2}"
     local _mtu="${KCP_MTU:-1350}"
     local _sndwnd="${KCP_SNDWND:-1024}"
     local _rcvwnd="${KCP_RCVWND:-1024}"
-    local _nodelay="${KCP_NODELAY:-0}"
-    local _interval="${KCP_INTERVAL:-20}"
-    local _resend="${KCP_RESEND:-2}"
-    local _nocongestion="${KCP_NOCONGESTION:-0}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
     local _smuxbuf="${KCP_SMUXBUF:-4194304}"
     local _streambuf="${KCP_STREAMBUF:-2097152}"
@@ -576,6 +609,7 @@ _load_settings() {
             FORWARD_TARGET) FORWARD_TARGET="$value" ;;
             KCP_PROFILE) KCP_PROFILE="$value" ;;
             KCP_MODE) [[ "$value" =~ ^(normal|fast|fast2|fast3|manual)?$ ]] && KCP_MODE="$value" ;;
+            KCP_PREV_MODE) [[ "$value" =~ ^(normal|fast|fast2|fast3|manual)?$ ]] && KCP_PREV_MODE="$value" ;;
             KCP_BLOCK) { [ -z "$value" ] || _valid_kcp_block "$value"; } && KCP_BLOCK="$value" ;;
             LOG_LEVEL) [[ "$value" =~ ^(debug|info|warn|error|fatal|none)$ ]] && LOG_LEVEL="$value" ;;
             KCP_CONN) KCP_CONN="$value" ;;
@@ -658,6 +692,7 @@ FORWARD_PORT="${FORWARD_PORT:-14000}"
 FORWARD_TARGET="${FORWARD_TARGET:-127.0.0.1:80}"
 KCP_PROFILE="${KCP_PROFILE:-standard}"
 KCP_MODE="${KCP_MODE:-}"
+KCP_PREV_MODE="${KCP_PREV_MODE:-}"
 KCP_BLOCK="${KCP_BLOCK:-}"
 LOG_LEVEL="${LOG_LEVEL:-info}"
 KCP_CONN="${KCP_CONN:-2}"
@@ -667,7 +702,7 @@ KCP_RCVWND="${KCP_RCVWND:-1024}"
 KCP_NODELAY="${KCP_NODELAY:-0}"
 KCP_INTERVAL="${KCP_INTERVAL:-20}"
 KCP_RESEND="${KCP_RESEND:-2}"
-KCP_NOCONGESTION="${KCP_NOCONGESTION:-0}"
+KCP_NOCONGESTION="${KCP_NOCONGESTION:-1}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
 KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
 KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
@@ -2233,25 +2268,25 @@ _wizard_paqet() {
     echo "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 2048, sockbuf: 8MB]"
     echo "     • Maximized concurrency for multi-layer CDN routing or Gigabit fiber."
     echo ""
-    echo "  4) Low-Latency / Gaming & VOIP [conn: 2, mtu: 1200, nodelay: 1]"
-    echo "     • Ultra-fast response times for real-time applications."
+    echo "  4) Low-Latency / Gaming & VOIP [conn: 2, wnd: 512, mtu: 1200, KCP mode: fast3]"
+    echo "     • Fastest retransmits for real-time applications; uses more CPU and bandwidth."
     echo "===================================================================="
     echo ""
     read -p "  Select Profile [1-4, default: 1]: " p_choice < /dev/tty || true
     p_choice="${p_choice:-1}"
     case "$p_choice" in
         2)
-            KCP_PROFILE="highloss"; KCP_CONN=4; KCP_MTU=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            _set_kcp_profile highloss; KCP_CONN=4; KCP_MTU=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
         3)
-            KCP_PROFILE="cdntunnel"; KCP_CONN=8; KCP_MTU=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608 ;;
+            _set_kcp_profile cdntunnel; KCP_CONN=8; KCP_MTU=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608 ;;
         4)
-            KCP_PROFILE="gaming"; KCP_CONN=2; KCP_MTU=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_NODELAY=1; KCP_INTERVAL=10; KCP_RESEND=2; KCP_NOCONGESTION=1; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            _set_kcp_profile gaming; KCP_CONN=2; KCP_MTU=1200; KCP_SNDWND=512; KCP_RCVWND=512
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
         *)
-            KCP_PROFILE="standard"; KCP_CONN=2; KCP_MTU=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            _set_kcp_profile standard; KCP_CONN=2; KCP_MTU=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
     esac
 
     # Generate YAML config
@@ -3265,16 +3300,50 @@ _escape_yaml() {
     printf '%s' "$s"
 }
 
-# KCP mode in the current config.yaml (transport.kcp.mode), if any
-_current_kcp_mode() {
+# _current_kcp_value KEY  - transport.kcp.KEY in the current config.yaml, if any
+_current_kcp_value() {
     [ -f "$INSTALL_DIR/config.yaml" ] || return 0
-    awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    mode:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
+    awk -v key="$1:" '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    [^ ]/ && $1 == key {gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
 }
 
+_current_kcp_mode() { _current_kcp_value mode; }
+
 # Preserve hand-configured encryption when upgrading older settings.conf files.
-_current_kcp_block() {
-    [ -f "$INSTALL_DIR/config.yaml" ] || return 0
-    awk '/^  kcp:/{k=1; next} k && /^[^ ]|^  [^ ]/{k=0} k && /^    block:/{gsub(/["\047]/, "", $2); print $2; exit}' "$INSTALL_DIR/config.yaml" 2>/dev/null || true
+_current_kcp_block() { _current_kcp_value block; }
+
+# A manual mode that only config.yaml knows about was set by hand there, and so
+# were its timing values: take them over, settings.conf only has defaults.
+_adopt_manual_kcp_values() {
+    [ -z "${KCP_MODE:-}" ] && [ "$(_current_kcp_mode)" = "manual" ] || return 0
+    local _v
+    _v=$(_current_kcp_value nodelay);      [[ "$_v" =~ ^[0-9]+$ ]] && KCP_NODELAY="$_v"
+    _v=$(_current_kcp_value interval);     [[ "$_v" =~ ^[0-9]+$ ]] && KCP_INTERVAL="$_v"
+    _v=$(_current_kcp_value resend);       [[ "$_v" =~ ^[0-9]+$ ]] && KCP_RESEND="$_v"
+    _v=$(_current_kcp_value nocongestion); [[ "$_v" =~ ^[0-9]+$ ]] && KCP_NOCONGESTION="$_v"
+    return 0
+}
+
+# _set_kcp_profile NAME  - record a profile the user picked, and the KCP mode
+# that goes with it. Gaming runs fast3 and remembers the mode it replaced in
+# KCP_PREV_MODE; leaving gaming brings that mode back. The other profiles have
+# no mode of their own, so they never touch one the user chose.
+_set_kcp_profile() {
+    local _new="$1" _cur="${KCP_MODE:-}"
+    [ -n "$_cur" ] || _cur=$(_current_kcp_mode)
+    _cur="${_cur:-fast}"
+    if [ "$_new" = "gaming" ]; then
+        if [ "${KCP_PROFILE:-}" != "gaming" ] || [ "$_cur" != "fast3" ]; then
+            _adopt_manual_kcp_values
+            KCP_PREV_MODE="$_cur"
+        fi
+        KCP_MODE="fast3"
+    else
+        if [ "$_cur" = "fast3" ] && { [ "${KCP_PROFILE:-}" = "gaming" ] || [ -n "${KCP_PREV_MODE:-}" ]; }; then
+            KCP_MODE="${KCP_PREV_MODE:-fast}"
+        fi
+        KCP_PREV_MODE=""
+    fi
+    KCP_PROFILE="$_new"
 }
 
 _valid_kcp_block() {
@@ -3308,21 +3377,20 @@ generate_paqet_yaml() {
     # nodelay/interval/resend/nocongestion only take effect in manual mode
     local _manual=""
     if [ "$_mode" = "manual" ]; then
+        local KCP_NODELAY="${KCP_NODELAY:-}" KCP_INTERVAL="${KCP_INTERVAL:-}" \
+              KCP_RESEND="${KCP_RESEND:-}" KCP_NOCONGESTION="${KCP_NOCONGESTION:-}"
+        _adopt_manual_kcp_values
         _manual="
     nodelay: ${KCP_NODELAY:-0}
     interval: ${KCP_INTERVAL:-20}
     resend: ${KCP_RESEND:-2}
-    nocongestion: ${KCP_NOCONGESTION:-0}"
+    nocongestion: ${KCP_NOCONGESTION:-1}"
     fi
 
     local _conn="${KCP_CONN:-2}"
     local _mtu="${KCP_MTU:-1350}"
     local _sndwnd="${KCP_SNDWND:-1024}"
     local _rcvwnd="${KCP_RCVWND:-1024}"
-    local _nodelay="${KCP_NODELAY:-0}"
-    local _interval="${KCP_INTERVAL:-20}"
-    local _resend="${KCP_RESEND:-2}"
-    local _nocongestion="${KCP_NOCONGESTION:-0}"
     local _sockbuf="${KCP_SOCKBUF:-4194304}"
     local _smuxbuf="${KCP_SMUXBUF:-4194304}"
     local _streambuf="${KCP_STREAMBUF:-2097152}"
@@ -3520,6 +3588,7 @@ _load_settings() {
             FORWARD_TARGET) FORWARD_TARGET="$value" ;;
             KCP_PROFILE) KCP_PROFILE="$value" ;;
             KCP_MODE) [[ "$value" =~ ^(normal|fast|fast2|fast3|manual)?$ ]] && KCP_MODE="$value" ;;
+            KCP_PREV_MODE) [[ "$value" =~ ^(normal|fast|fast2|fast3|manual)?$ ]] && KCP_PREV_MODE="$value" ;;
             KCP_BLOCK) { [ -z "$value" ] || _valid_kcp_block "$value"; } && KCP_BLOCK="$value" ;;
             LOG_LEVEL) [[ "$value" =~ ^(debug|info|warn|error|fatal|none)$ ]] && LOG_LEVEL="$value" ;;
             KCP_CONN) KCP_CONN="$value" ;;
@@ -3602,6 +3671,7 @@ FORWARD_PORT="${FORWARD_PORT:-14000}"
 FORWARD_TARGET="${FORWARD_TARGET:-127.0.0.1:80}"
 KCP_PROFILE="${KCP_PROFILE:-standard}"
 KCP_MODE="${KCP_MODE:-}"
+KCP_PREV_MODE="${KCP_PREV_MODE:-}"
 KCP_BLOCK="${KCP_BLOCK:-}"
 LOG_LEVEL="${LOG_LEVEL:-info}"
 KCP_CONN="${KCP_CONN:-2}"
@@ -3611,7 +3681,7 @@ KCP_RCVWND="${KCP_RCVWND:-1024}"
 KCP_NODELAY="${KCP_NODELAY:-0}"
 KCP_INTERVAL="${KCP_INTERVAL:-20}"
 KCP_RESEND="${KCP_RESEND:-2}"
-KCP_NOCONGESTION="${KCP_NOCONGESTION:-0}"
+KCP_NOCONGESTION="${KCP_NOCONGESTION:-1}"
 KCP_SOCKBUF="${KCP_SOCKBUF:-4194304}"
 KCP_SMUXBUF="${KCP_SMUXBUF:-4194304}"
 KCP_STREAMBUF="${KCP_STREAMBUF:-2097152}"
@@ -5309,8 +5379,8 @@ select_performance_profile() {
     echo "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 2048, sockbuf: 8MB]"
     echo "     • Maximized concurrency for multi-layer CDN routing or Gigabit fiber."
     echo ""
-    echo "  4) Low-Latency / Gaming & VOIP [conn: 2, mtu: 1200, nodelay: 1]"
-    echo "     • Ultra-fast response times for real-time applications."
+    echo "  4) Low-Latency / Gaming & VOIP [conn: 2, wnd: 512, mtu: 1200, KCP mode: fast3]"
+    echo "     • Fastest retransmits for real-time applications; uses more CPU and bandwidth."
     echo "===================================================================="
     echo ""
     read -p "  Select Profile [1-4, default: 1]: " p_choice < /dev/tty || true
@@ -5318,17 +5388,17 @@ select_performance_profile() {
     local _profile_mtu=1350
     case "$p_choice" in
         2)
-            KCP_PROFILE="highloss"; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            _set_kcp_profile highloss; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
         3)
-            KCP_PROFILE="cdntunnel"; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608; KCP_STREAMBUF=4194304 ;;
+            _set_kcp_profile cdntunnel; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608; KCP_STREAMBUF=4194304 ;;
         4)
-            KCP_PROFILE="gaming"; KCP_CONN=2; _profile_mtu=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_NODELAY=1; KCP_INTERVAL=10; KCP_RESEND=2; KCP_NOCONGESTION=1; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            _set_kcp_profile gaming; KCP_CONN=2; _profile_mtu=1200; KCP_SNDWND=512; KCP_RCVWND=512
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
         *)
-            KCP_PROFILE="standard"; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
+            _set_kcp_profile standard; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304; KCP_STREAMBUF=2097152 ;;
     esac
     local _curr_mtu=$(grep -E "^KCP_MTU=" "$INSTALL_DIR/settings.conf" 2>/dev/null | cut -d'=' -f2 | tr -d '"' || echo "")
     if [ -n "$_curr_mtu" ] && [ "$_curr_mtu" -gt 0 ] 2>/dev/null; then
@@ -11039,7 +11109,8 @@ config_set() {
         stop_paqet
     fi
 
-    local old shown_old shown_new
+    local old shown_old shown_new yaml_mode
+    yaml_mode=$(_current_kcp_mode)
     for ((i = 0; i < ${#keys[@]}; i++)); do
         k="${keys[$i]}"; v="${vals[$i]}"
         old="${!k:-}"
@@ -11049,6 +11120,15 @@ config_set() {
             shown_old=$(_mask_secret "$old"); shown_new=$(_mask_secret "$v")
         fi
         log_info "${k}: ${shown_old:-<empty>} → ${shown_new}"
+        if [ "$k" = "KCP_MODE" ]; then
+            # A mode set by hand is not one the gaming profile should undo
+            KCP_PREV_MODE=""
+            # Older versions stored these defaults, with KCP's congestion window on
+            if [ "$v" = "manual" ] && [ "${old:-$yaml_mode}" != "manual" ] && \
+               [ "$KCP_NODELAY/$KCP_INTERVAL/$KCP_RESEND/$KCP_NOCONGESTION" = "0/20/2/0" ]; then
+                KCP_NOCONGESTION=1
+            fi
+        fi
     done
 
     local result=0
@@ -12220,6 +12300,7 @@ main() {
         _load_settings TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_INTERVAL TELEGRAM_ENABLED \
             TELEGRAM_ALERTS_ENABLED TELEGRAM_DAILY_SUMMARY TELEGRAM_WEEKLY_SUMMARY \
             TELEGRAM_SERVER_LABEL TELEGRAM_START_HOUR \
+            KCP_PROFILE KCP_MODE KCP_PREV_MODE \
             KCP_NODELAY KCP_INTERVAL KCP_RESEND KCP_NOCONGESTION KCP_SOCKBUF KCP_SMUXBUF \
             EGRESS_GUARD EGRESS_ALLOW
     fi

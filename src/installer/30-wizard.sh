@@ -213,25 +213,25 @@ _wizard_paqet() {
     echo "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 2048, sockbuf: 8MB]"
     echo "     • Maximized concurrency for multi-layer CDN routing or Gigabit fiber."
     echo ""
-    echo "  4) Low-Latency / Gaming & VOIP [conn: 2, mtu: 1200, nodelay: 1]"
-    echo "     • Ultra-fast response times for real-time applications."
+    echo "  4) Low-Latency / Gaming & VOIP [conn: 2, wnd: 512, mtu: 1200, KCP mode: fast3]"
+    echo "     • Fastest retransmits for real-time applications; uses more CPU and bandwidth."
     echo "===================================================================="
     echo ""
     read -p "  Select Profile [1-4, default: 1]: " p_choice < /dev/tty || true
     p_choice="${p_choice:-1}"
     case "$p_choice" in
         2)
-            KCP_PROFILE="highloss"; KCP_CONN=4; KCP_MTU=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            _set_kcp_profile highloss; KCP_CONN=4; KCP_MTU=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
         3)
-            KCP_PROFILE="cdntunnel"; KCP_CONN=8; KCP_MTU=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608 ;;
+            _set_kcp_profile cdntunnel; KCP_CONN=8; KCP_MTU=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=8388608 ;;
         4)
-            KCP_PROFILE="gaming"; KCP_CONN=2; KCP_MTU=1200; KCP_SNDWND=512; KCP_RCVWND=512
-            KCP_NODELAY=1; KCP_INTERVAL=10; KCP_RESEND=2; KCP_NOCONGESTION=1; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            _set_kcp_profile gaming; KCP_CONN=2; KCP_MTU=1200; KCP_SNDWND=512; KCP_RCVWND=512
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
         *)
-            KCP_PROFILE="standard"; KCP_CONN=2; KCP_MTU=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_NODELAY=0; KCP_INTERVAL=20; KCP_RESEND=2; KCP_NOCONGESTION=0; KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
+            _set_kcp_profile standard; KCP_CONN=2; KCP_MTU=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=4194304 ;;
     esac
 
     # Generate YAML config

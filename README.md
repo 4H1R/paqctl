@@ -290,7 +290,7 @@ paqctl v1.1.0 introduces powerful automated optimizations while making installat
   - **Standard / Balanced**: Smart defaults for everyday browsing and general internet uplinks.
   - **High-Loss / Restricted Uplink**: Optimized for severe censorship, packet loss, or heavy DPI.
   - **High-Throughput / CDN Tunnel**: Maximized concurrency and window buffers for multi-layer CDN routing or Gigabit fiber.
-  - **Low-Latency / Gaming & VOIP**: Zero-delay packet delivery for real-time applications.
+  - **Low-Latency / Gaming & VOIP**: KCP mode `fast3` (fastest retransmits) and small windows for real-time applications; uses more CPU and bandwidth.
 - **🚀 OS-Level Kernel Turbo Mode**: One-click Linux and Windows optimization (`sudo paqctl turbo` or client menu `o`/`3`). Automatically enables **TCP BBR congestion control**, expands OS socket buffers to **32MB**, optimizes TCP window scaling, and increases file descriptor limits.
 - **🛡️ Self-Healing Watchdog & Auto-Recovery**: Zero-downtime monitoring (`sudo paqctl watchdog` or client menu `w`/`4`). Deploys background timers (systemd on Linux, Task Scheduler on Windows) to continuously check connection health and auto-recover stalled tunnels.
 - **⚡ Smart MTU Auto-Discovery & Auto-Sync Safeguard**: Automatically calculates optimal path MTU with a safe 150-byte KCP header/crypto headroom. When exporting shareable `paqet://` strings, the server's MTU is embedded; during client/bridge import, our intelligent **`Min-MTU Safeguard` (`min(Local_MTU, Server_MTU)`)** prevents local network link overflow, `Message too large` (`EMSGSIZE`) kernel errors, and connection crashes.
@@ -1198,7 +1198,7 @@ sudo paqctl cleanup           # Remove paqctl's old logs, temp files and backups
 sudo paqctl uninstall
 ```
 
-`KCP_BLOCK` must match the peer's cipher. When unset, regeneration preserves the cipher already in `config.yaml`; new installs use `aes`. Profiles keep the cipher and log level, and the CDN profile uses a 4 MiB stream buffer (other profiles: 2 MiB). `KCP_SOCKBUF`, `KCP_SMUXBUF` and `KCP_STREAMBUF` are bytes (minimum 1024); KCP windows accept 1–32768 packets. Raise windows on both peers in steps and measure throughput/loss before increasing them further. Keep MTU unchanged for the first test. `LOG_LEVEL` accepts `none`, `debug`, `info`, `warn`, `error` or `fatal`.
+`KCP_BLOCK` must match the peer's cipher. When unset, regeneration preserves the cipher already in `config.yaml`; new installs use `aes`. Profiles keep the cipher and log level. The Gaming profile switches `KCP_MODE` to `fast3` and choosing another profile brings the previous mode back; the other profiles never change the mode. Regenerating the config (`config set`, `rotate-key`, `import`) keeps the mode too. The CDN profile uses a 4 MiB stream buffer (other profiles: 2 MiB). `KCP_SOCKBUF`, `KCP_SMUXBUF` and `KCP_STREAMBUF` are bytes (minimum 1024); KCP windows accept 1–32768 packets. Raise windows on both peers in steps and measure throughput/loss before increasing them further. Keep MTU unchanged for the first test. `LOG_LEVEL` accepts `none`, `debug`, `info`, `warn`, `error` or `fatal`.
 
 ### Scripting & automation
 
@@ -1595,7 +1595,7 @@ paqctl به صورت خودکار SOCKS5 را روی پورت آزاد بعدی 
   - **استاندارد / متعادل (Standard)**: تنظیمات هوشمند برای استفاده روزمره و وب‌گردی.
   - **ضد پکت‌لاس و محدودیت شدید (High-Loss)**: بهینه‌شده برای شبکه‌های با محدودیت بالا، فیلترینگ شدید و اختلال.
   - **پهنای باند بالا / تانل CDN (High-Throughput)**: افزایش کانکشن‌های همزمان و بافرها برای تانل‌های CDN و فیبر نوری.
-  - **پینگ پایین / گیمینگ و تماس (Gaming & VOIP)**: ارسال بدون تاخیر بسته‌ها برای بازی‌های آنلاین و مکالمات صوتی.
+  - **پینگ پایین / گیمینگ و تماس (Gaming & VOIP)**: حالت `fast3` در KCP (سریع‌ترین ارسال مجدد) و پنجره‌های کوچک برای بازی‌های آنلاین و مکالمات صوتی؛ پردازنده و پهنای باند بیشتری مصرف می‌کند.
 - **🚀 حالت توربو سیستم‌عامل (OS Turbo Mode)**: بهینه‌سازی یک-کلیک هسته لینوکس و ویندوز (`sudo paqctl turbo` یا گزینه `o` در منو). فعال‌سازی الگوریتم **TCP BBR**، افزایش بافر سوکت‌ها تا **۳۲ مگابایت** و بهینه‌سازی پارامترهای شبکه.
 - **🛡️ واچ‌داگ خودکار و ریکاوری بدون قطعی (Watchdog)**: پایش دائمی سلامت اتصال (`sudo paqctl watchdog` یا گزینه `w` در منو). با ایجاد سرویس بک‌گراند (systemd در لینوکس و Task Scheduler در ویندوز)، وضعیت تانل را هر ۱ دقیقه بررسی کرده و در صورت بروز اختلال، اتصال را به صورت خودکار بازیابی می‌کند.
 - **⚡ تشخیص هوشمند و همگام‌سازی خودکار MTU (Auto-Sync Min-MTU)**: محاسبه خودکار اندازه بسته با حاشیه امنیت ۱۵۰ بایت و گنجاندن عدد MTU سرور داخل لینک‌های اشتراک‌گذاری `paqet://`. هنگام ایمپورت در سمت کلاینت یا سرور داخلی، مکانیزم هوشمند **`min(Local_MTU, Server_MTU)`** مانع از هرگونه اورفلو، ارور `Message too large` در سطح کرنل و کرش اتصال می‌شود.
@@ -2383,7 +2383,7 @@ sudo paqctl cleanup           # حذف لاگ‌های قدیمی، فایل‌�
 sudo paqctl uninstall
 ```
 
-مقدار `KCP_BLOCK` باید با رمزنگاری طرف مقابل یکسان باشد. اگر تنظیم نشده باشد، هنگام بازسازی، رمزنگاری موجود در `config.yaml` حفظ می‌شود؛ پیش‌فرض نصب جدید `aes` است. پروفایل‌ها رمزنگاری و سطح لاگ را حفظ می‌کنند؛ بافر هر جریان در پروفایل CDN برابر ۴ مگابایت و در سایر پروفایل‌ها ۲ مگابایت است. واحد `KCP_SOCKBUF`، `KCP_SMUXBUF` و `KCP_STREAMBUF` بایت است (حداقل ۱۰۲۴) و پنجره‌های KCP بین ۱ تا ۳۲۷۶۸ بسته هستند. پنجره‌ها را در هر دو سمت مرحله‌ای افزایش دهید و قبل از افزایش بیشتر، سرعت و افت بسته را بسنجید. در تست اول MTU را تغییر ندهید. مقادیر مجاز `LOG_LEVEL`: `none`، `debug`، `info`، `warn`، `error` و `fatal`.
+مقدار `KCP_BLOCK` باید با رمزنگاری طرف مقابل یکسان باشد. اگر تنظیم نشده باشد، هنگام بازسازی، رمزنگاری موجود در `config.yaml` حفظ می‌شود؛ پیش‌فرض نصب جدید `aes` است. پروفایل‌ها رمزنگاری و سطح لاگ را حفظ می‌کنند. پروفایل گیمینگ `KCP_MODE` را به `fast3` تغییر می‌دهد و با انتخاب پروفایل دیگر، حالت قبلی برمی‌گردد؛ سایر پروفایل‌ها حالت را تغییر نمی‌دهند. بازسازی تنظیمات (`config set`، `rotate-key` و `import`) هم حالت را حفظ می‌کند. بافر هر جریان در پروفایل CDN برابر ۴ مگابایت و در سایر پروفایل‌ها ۲ مگابایت است. واحد `KCP_SOCKBUF`، `KCP_SMUXBUF` و `KCP_STREAMBUF` بایت است (حداقل ۱۰۲۴) و پنجره‌های KCP بین ۱ تا ۳۲۷۶۸ بسته هستند. پنجره‌ها را در هر دو سمت مرحله‌ای افزایش دهید و قبل از افزایش بیشتر، سرعت و افت بسته را بسنجید. در تست اول MTU را تغییر ندهید. مقادیر مجاز `LOG_LEVEL`: `none`، `debug`، `info`، `warn`، `error` و `fatal`.
 
 ### اسکریپت‌نویسی و خودکارسازی
 
