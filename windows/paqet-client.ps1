@@ -326,6 +326,12 @@ function Get-CurrentKcpValues {
     return $values
 }
 
+# Local SOCKS5 port of paqet; config.yaml is what the client really uses
+function Get-PaqetSocksPort {
+    if ((Test-Path $ConfigFile) -and (Get-Content $ConfigFile -Raw) -match '(?m)^socks5:\s*\n\s*-\s*listen:\s*["'']?[^"''\s]*:(\d+)') { return $Matches[1] }
+    return "1080"
+}
+
 # KCP mode to use after the user picked a profile. Gaming runs fast3 and
 # remembers the mode it replaced; leaving gaming brings that mode back. The
 # other profiles never touch a mode the user chose.
@@ -630,11 +636,17 @@ function Start-Paqet {
     Write-Host "  ──────────────"
     Write-Host "  Paqet will connect to your server using KCP over raw sockets."
     Write-Host ""
-    Write-Host "  Your SOCKS5 proxy will be: 127.0.0.1:1080"
-    Write-Host "  Configure your browser to use this proxy."
+    if ((Get-Content $ConfigFile -Raw) -match '(?m)^forward:\s*\n\s*-\s*listen:\s*["'']?([^"''\s]+)') {
+        $endpoint = "Port forwarding on: $($Matches[1])"
+        Write-Host "  $endpoint"
+    } else {
+        $endpoint = "SOCKS5 proxy: 127.0.0.1:$(Get-PaqetSocksPort)"
+        Write-Host "  $endpoint"
+        Write-Host "  Configure your browser to use this proxy."
+    }
     Write-Host ""
     Write-Info "Starting paqet..."
-    Write-Info "SOCKS5 proxy: 127.0.0.1:1080"
+    Write-Info $endpoint
     Write-Info "Press Ctrl+C to stop"
     Write-Host ""
 
@@ -1195,7 +1207,7 @@ function Test-ProxyRouting {
     Write-Host "===============================================" -ForegroundColor Cyan
     Write-Host ""
     $backend = Get-InstalledBackend
-    $socksPort = if ($backend -eq "gfk") { "14000" } else { "1080" }
+    $socksPort = if ($backend -eq "gfk") { "14000" } else { Get-PaqetSocksPort }
     
     Write-Info "1. Checking Direct Public IP (ISP)..."
     try {
@@ -1247,7 +1259,7 @@ function Test-ServerSpeed {
     Write-Host "===============================================" -ForegroundColor Cyan
     Write-Host ""
     $backend = Get-InstalledBackend
-    $socksPort = if ($backend -eq "gfk") { "14000" } else { "1080" }
+    $socksPort = if ($backend -eq "gfk") { "14000" } else { Get-PaqetSocksPort }
     
     Write-Info "Testing download speed over proxy tunnel (127.0.0.1:$socksPort)..."
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
