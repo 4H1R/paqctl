@@ -974,3 +974,21 @@ setup_paqet_server() {
     grep -qx 'rules: old' "$INSTALL_DIR/routing.yaml"
     [ "$(stat -c %a "$INSTALL_DIR/users.yaml")" = 600 ]
 }
+
+@test "config set refuses values paqet rejects" {
+    load_paqctl
+    _config_validate KCP_MTU 1500
+    run _config_validate KCP_MTU 1501; [ "$status" -eq 1 ]
+    _config_validate KCP_SOCKBUF 104857600
+    run _config_validate KCP_SOCKBUF 104857601; [ "$status" -eq 1 ]
+}
+
+@test "config set KCP_MTU also updates the gfw-knocker config" {
+    setup_paqet_server
+    backup_config() { return 1; }
+    is_running() { return 1; }
+    mkdir -p "$GFK_DIR"; touch "$GFK_DIR/quic_server.py"
+    BACKEND=gfw-knocker GFK_SERVER_IP=203.0.113.5 GFK_AUTH_CODE=abcd1234
+    config_set KCP_MTU=1234
+    grep -qE '^quic_mtu *= *1234' "$GFK_DIR/parameters.py"
+}

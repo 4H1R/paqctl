@@ -676,7 +676,7 @@ import_config_string() {
         [ -z "$bad" ] && ! _validate_port "$_fport" && bad="forward port '$_fport'"
         [ -z "$bad" ] && ! _valid_hostport "$_ftgt" && bad="forward target '$_ftgt'"
         [ -z "$bad" ] && ! [[ "$_profile" =~ ^[A-Za-z0-9_-]{1,32}$ ]] && bad="profile '$_profile'"
-        [ -z "$bad" ] && { ! [[ "$_mtu" =~ ^[0-9]+$ ]] || [ "$_mtu" -lt 500 ] || [ "$_mtu" -gt 9000 ]; } && bad="MTU '$_mtu'"
+        [ -z "$bad" ] && { ! [[ "$_mtu" =~ ^[0-9]+$ ]] || [ "$_mtu" -lt 500 ] || [ "$_mtu" -gt 1500 ]; } && bad="MTU '$_mtu'"
         [ -z "$bad" ] && [ -n "$_block" ] && ! _valid_kcp_block "$_block" && bad="cipher '$_block'"
         if [ -n "$bad" ]; then
             log_error "Config string has an invalid ${bad}; nothing was changed."
@@ -733,7 +733,7 @@ import_config_string() {
         [ -n "$_map" ] && GFK_PORT_MAPPINGS="$_map"
         [ -n "$_socks" ] && GFK_SOCKS_VIO_PORT="$_socks"
         save_settings || { log_error "Failed to save settings"; return 1; }
-        generate_gfk_config 2>/dev/null || true
+        generate_gfk_config || { log_error "Failed to write the GFK configuration"; return 1; }
         log_success "GFK client configuration imported! Restarting service..."
     else
         log_error "Unknown protocol prefix: $proto (expected paqet:// or gfk://)"

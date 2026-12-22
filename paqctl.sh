@@ -9283,7 +9283,7 @@ import_config_string() {
         [ -z "$bad" ] && ! _validate_port "$_fport" && bad="forward port '$_fport'"
         [ -z "$bad" ] && ! _valid_hostport "$_ftgt" && bad="forward target '$_ftgt'"
         [ -z "$bad" ] && ! [[ "$_profile" =~ ^[A-Za-z0-9_-]{1,32}$ ]] && bad="profile '$_profile'"
-        [ -z "$bad" ] && { ! [[ "$_mtu" =~ ^[0-9]+$ ]] || [ "$_mtu" -lt 500 ] || [ "$_mtu" -gt 9000 ]; } && bad="MTU '$_mtu'"
+        [ -z "$bad" ] && { ! [[ "$_mtu" =~ ^[0-9]+$ ]] || [ "$_mtu" -lt 500 ] || [ "$_mtu" -gt 1500 ]; } && bad="MTU '$_mtu'"
         [ -z "$bad" ] && [ -n "$_block" ] && ! _valid_kcp_block "$_block" && bad="cipher '$_block'"
         if [ -n "$bad" ]; then
             log_error "Config string has an invalid ${bad}; nothing was changed."
@@ -9340,7 +9340,7 @@ import_config_string() {
         [ -n "$_map" ] && GFK_PORT_MAPPINGS="$_map"
         [ -n "$_socks" ] && GFK_SOCKS_VIO_PORT="$_socks"
         save_settings || { log_error "Failed to save settings"; return 1; }
-        generate_gfk_config 2>/dev/null || true
+        generate_gfk_config || { log_error "Failed to write the GFK configuration"; return 1; }
         log_success "GFK client configuration imported! Restarting service..."
     else
         log_error "Unknown protocol prefix: $proto (expected paqet:// or gfk://)"
@@ -11057,11 +11057,12 @@ _config_validate() {
         ENCRYPTION_KEY) [[ "$v" =~ ^[A-Za-z0-9+/=_-]{8,128}$ ]] ;;
         PAQET_TCP_LOCAL_FLAG|PAQET_TCP_REMOTE_FLAG) [[ "$v" =~ ^[FSRPAUEC]+(,[FSRPAUEC]+)*$ ]] ;;
         ROUTING_MODE) [ "$v" = "socks5" ] || [ "$v" = "forward" ] ;;
-        KCP_MTU) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 500 ] && [ "$v" -le 9000 ] ;;
+        KCP_MTU) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 500 ] && [ "$v" -le 1500 ] ;;
         KCP_MODE) [[ "$v" =~ ^(normal|fast|fast2|fast3|manual)$ ]] ;;
         KCP_BLOCK) _valid_kcp_block "$v" ;;
         LOG_LEVEL) [[ "$v" =~ ^(debug|info|warn|error|fatal|none)$ ]] ;;
-        KCP_SOCKBUF|KCP_SMUXBUF|KCP_STREAMBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 2147483647 ] ;;
+        KCP_SOCKBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 104857600 ] ;;   # paqet refuses more
+        KCP_SMUXBUF|KCP_STREAMBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 2147483647 ] ;;
         KCP_CONN) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 64 ] ;;
         KCP_SNDWND|KCP_RCVWND) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 32768 ] ;;
         GFK_SERVER_IP) _validate_ip "$v" ;;   # GFK sends raw packets to it: IPv4 only
@@ -11106,6 +11107,7 @@ config_set() {
             TELEGRAM_SERVER_LABEL) ;;
             EGRESS_*) touches_egress=true ;;
             GFK_*) touches_gfk=true; needs_restart=true ;;
+            KCP_MTU) touches_paqet=true; touches_gfk=true; needs_restart=true ;;   # also GFK's quic_mtu
             *) touches_paqet=true; needs_restart=true ;;
         esac
     done

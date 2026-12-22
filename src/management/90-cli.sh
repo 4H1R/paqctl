@@ -487,11 +487,12 @@ _config_validate() {
         ENCRYPTION_KEY) [[ "$v" =~ ^[A-Za-z0-9+/=_-]{8,128}$ ]] ;;
         PAQET_TCP_LOCAL_FLAG|PAQET_TCP_REMOTE_FLAG) [[ "$v" =~ ^[FSRPAUEC]+(,[FSRPAUEC]+)*$ ]] ;;
         ROUTING_MODE) [ "$v" = "socks5" ] || [ "$v" = "forward" ] ;;
-        KCP_MTU) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 500 ] && [ "$v" -le 9000 ] ;;
+        KCP_MTU) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 500 ] && [ "$v" -le 1500 ] ;;
         KCP_MODE) [[ "$v" =~ ^(normal|fast|fast2|fast3|manual)$ ]] ;;
         KCP_BLOCK) _valid_kcp_block "$v" ;;
         LOG_LEVEL) [[ "$v" =~ ^(debug|info|warn|error|fatal|none)$ ]] ;;
-        KCP_SOCKBUF|KCP_SMUXBUF|KCP_STREAMBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 2147483647 ] ;;
+        KCP_SOCKBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 104857600 ] ;;   # paqet refuses more
+        KCP_SMUXBUF|KCP_STREAMBUF) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1024 ] && [ "$v" -le 2147483647 ] ;;
         KCP_CONN) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 64 ] ;;
         KCP_SNDWND|KCP_RCVWND) [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 32768 ] ;;
         GFK_SERVER_IP) _validate_ip "$v" ;;   # GFK sends raw packets to it: IPv4 only
@@ -536,6 +537,7 @@ config_set() {
             TELEGRAM_SERVER_LABEL) ;;
             EGRESS_*) touches_egress=true ;;
             GFK_*) touches_gfk=true; needs_restart=true ;;
+            KCP_MTU) touches_paqet=true; touches_gfk=true; needs_restart=true ;;   # also GFK's quic_mtu
             *) touches_paqet=true; needs_restart=true ;;
         esac
     done
