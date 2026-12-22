@@ -3,7 +3,7 @@
 #═══════════════════════════════════════════════════════════════════════
 
 # Files (relative to $INSTALL_DIR) that make up a paqctl configuration
-_BACKUP_FILES=(config.yaml settings.conf banned_ips gfk/parameters.py gfk/cert.pem gfk/key.pem bin/gfk-client.sh)
+_BACKUP_FILES=(config.yaml settings.conf users.yaml routing.yaml banned_ips gfk/parameters.py gfk/cert.pem gfk/key.pem bin/gfk-client.sh)
 PAQCTL_BACKUP_KEEP="${PAQCTL_BACKUP_KEEP:-10}"
 
 # Newest first

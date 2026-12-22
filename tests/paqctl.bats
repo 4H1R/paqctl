@@ -955,3 +955,22 @@ setup_paqet_server() {
     grep -qx 'PAQET_VERSION="v2"' "$WORK/opt/settings.conf"
     [ "$(stat -c %a "$WORK/opt/settings.conf")" = 600 ]
 }
+
+@test "backup and restore include users and routing" {
+    load_paqctl
+    INSTALL_DIR="$WORK/opt" BACKUP_DIR="$WORK/opt/backups"
+    is_running() { return 1; }
+    chown() { :; }
+    ASSUME_YES=true
+    _confirm() { return 0; }
+    echo 'access_file: ["users.yaml", "routing.yaml"]' > "$INSTALL_DIR/config.yaml"
+    echo 'users: old' > "$INSTALL_DIR/users.yaml"
+    echo 'rules: old' > "$INSTALL_DIR/routing.yaml"
+    bk=$(backup_config --quiet)
+    echo 'users: new' > "$INSTALL_DIR/users.yaml"
+    rm "$INSTALL_DIR/routing.yaml"
+    restore_config "$bk"
+    grep -qx 'users: old' "$INSTALL_DIR/users.yaml"
+    grep -qx 'rules: old' "$INSTALL_DIR/routing.yaml"
+    [ "$(stat -c %a "$INSTALL_DIR/users.yaml")" = 600 ]
+}
