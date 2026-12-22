@@ -303,6 +303,52 @@ function Get-Setting {
     return $DefaultValue
 }
 
+function Set-Setting {
+    param([string]$Key, [string]$Value = "")
+    $lines = @()
+    if (Test-Path $SettingsFile) {
+        $lines = @(Get-Content $SettingsFile -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch "^$Key=" })
+    }
+    if ($Value) { $lines += "$Key=`"$Value`"" }
+    [System.IO.File]::WriteAllLines($SettingsFile, [string[]]$lines)
+}
+
+# transport.kcp values of the current config.yaml, e.g. @{ mode = "fast"; mtu = "1350" }
+function Get-CurrentKcpValues {
+    $values = @{}
+    if (-not (Test-Path $ConfigFile)) { return $values }
+    $inKcp = $false
+    foreach ($line in (Get-Content $ConfigFile -ErrorAction SilentlyContinue)) {
+        if ($line -match '^  kcp:') { $inKcp = $true; continue }
+        if ($line -match '^\S|^  \S') { $inKcp = $false }
+        if ($inKcp -and $line -match '^    (\w+):\s*["'']?([^"''\s#]+)') { $values[$Matches[1]] = $Matches[2] }
+    }
+    return $values
+}
+
+# KCP mode to use after the user picked a profile. Gaming runs fast3 and
+# remembers the mode it replaced; leaving gaming brings that mode back. The
+# other profiles never touch a mode the user chose.
+# Call it before the new profile is saved.
+function Get-ProfileKcpMode {
+    param([string]$NewProfile)
+    $oldProfile = Get-Setting -Key "KCP_PROFILE" -DefaultValue "standard"
+    $previous = Get-Setting -Key "KCP_PREV_MODE"
+    $current = (Get-CurrentKcpValues)["mode"]
+    if (-not $current) { $current = "fast" }
+    if ($NewProfile -eq "gaming") {
+        if ($oldProfile -ne "gaming" -or $current -ne "fast3") { Set-Setting -Key "KCP_PREV_MODE" -Value $current }
+        return "fast3"
+    }
+    Set-Setting -Key "KCP_PREV_MODE"
+    if ($current -eq "fast3" -and ($oldProfile -eq "gaming" -or $previous)) {
+        # The values that belong to a manual mode were replaced by gaming
+        if (-not $previous -or $previous -eq "manual") { return "fast" }
+        return $previous
+    }
+    return $current
+}
+
 function Save-Settings {
     param(
         [string]$Backend,
@@ -420,10 +466,8 @@ function New-PaqetConfig {
         [int]$KcpMtu = 1350,
         [int]$KcpSndWnd = 1024,
         [int]$KcpRcvWnd = 1024,
-        [int]$KcpNoDelay = 0,
-        [int]$KcpInterval = 20,
-        [int]$KcpResend = 2,
-        [int]$KcpNoCongestion = 0,
+        [string]$KcpMode = "",    # empty: keep the mode in config.yaml
+        [string]$KcpBlock = "",   # empty: keep the cipher in config.yaml
         [int]$KcpSockBuf = 4194304,
         [int]$KcpSmuxBuf = 4194304
     )
@@ -442,15 +486,15 @@ function New-PaqetConfig {
     switch ($KcpProfile.ToLower()) {
         "highloss" {
             $KcpConn = 4; $profileMtu = 1300; $KcpSndWnd = 1024; $KcpRcvWnd = 1024
-            $KcpNoDelay = 0; $KcpInterval = 20; $KcpResend = 2; $KcpNoCongestion = 0; $KcpSockBuf = 4194304; $KcpSmuxBuf = 4194304
+            $KcpSockBuf = 4194304; $KcpSmuxBuf = 4194304
         }
         "cdntunnel" {
             $KcpConn = 8; $profileMtu = 1400; $KcpSndWnd = 2048; $KcpRcvWnd = 2048
-            $KcpNoDelay = 0; $KcpInterval = 20; $KcpResend = 2; $KcpNoCongestion = 0; $KcpSockBuf = 8388608; $KcpSmuxBuf = 8388608
+            $KcpSockBuf = 8388608; $KcpSmuxBuf = 8388608
         }
         "gaming" {
             $KcpConn = 2; $profileMtu = 1200; $KcpSndWnd = 512; $KcpRcvWnd = 512
-            $KcpNoDelay = 1; $KcpInterval = 10; $KcpResend = 2; $KcpNoCongestion = 1; $KcpSockBuf = 4194304; $KcpSmuxBuf = 4194304
+            $KcpSockBuf = 4194304; $KcpSmuxBuf = 4194304
         }
     }
     $existingMtu = Get-Setting -Key "KCP_MTU" -DefaultValue ""
@@ -496,6 +540,20 @@ socks5:
 "@
     }
 
+    # Regenerating never changes the mode or cipher of a working config
+    $current = Get-CurrentKcpValues
+    if (-not $KcpMode) { $KcpMode = $current["mode"] }
+    if ($KcpMode -notin @("normal", "fast", "fast2", "fast3", "manual")) { $KcpMode = "fast" }
+    if (-not $KcpBlock) { $KcpBlock = $current["block"] }
+    if (-not $KcpBlock) { $KcpBlock = "aes" }
+    # These only take effect in manual mode, which is always set by hand
+    $manualYaml = ""
+    if ($KcpMode -eq "manual") {
+        foreach ($k in @("nodelay", "interval", "resend", "nocongestion", "wdelay", "acknodelay")) {
+            if ($current[$k]) { $manualYaml += "`n    ${k}: $($current[$k])" }
+        }
+    }
+
     $config = @"
 role: "client"
 
@@ -513,24 +571,22 @@ network:
   tcp:
     local_flag: $localFlagYaml
     remote_flag: $remoteFlagYaml
+  pcap:
+    sockbuf: $KcpSockBuf
 
 server:
   addr: "$Server"
 
 transport:
   protocol: "kcp"
+  conn: $KcpConn
   kcp:
-    mode: "fast"
+    mode: "$KcpMode"$manualYaml
+    block: "$KcpBlock"
     key: "$SecretKey"
-    conn: $KcpConn
     mtu: $KcpMtu
     sndwnd: $KcpSndWnd
     rcvwnd: $KcpRcvWnd
-    nodelay: $KcpNoDelay
-    interval: $KcpInterval
-    resend: $KcpResend
-    nocongestion: $KcpNoCongestion
-    sockbuf: $KcpSockBuf
     smuxbuf: $KcpSmuxBuf
 "@
 
@@ -1344,7 +1400,9 @@ function Clear-SystemCache {
 # Paqet v1.1.0 Performance Tuning, Watchdog & Shortcuts
 #═══════════════════════════════════════════════════════════════════════
 
+# Rewrite config.yaml from the saved settings; $false if that was not possible
 function Apply-ClientConfig {
+    param([string]$KcpMode = "")
     $backend = Get-InstalledBackend
     if ($backend -eq "paqet") {
         $server = Get-Setting -Key "SERVER_ADDR"
@@ -1353,15 +1411,19 @@ function Apply-ClientConfig {
             $content = Get-Content $ConfigFile -Raw
             if ($content -match 'key:\s*["'']?([^"''\s]+)["'']?') { $key = $Matches[1] }
         }
-        if (-not $server -or -not $key) { return }
+        if (-not $server -or -not $key) {
+            Write-Warn "The client is not configured yet; settings are used when you configure it."
+            return $false
+        }
         $rmode = Get-Setting -Key "ROUTING_MODE" -DefaultValue "socks5"
         $socks = Get-Setting -Key "SOCKS_PORT" -DefaultValue "1080"
         $fport = Get-Setting -Key "FORWARD_PORT" -DefaultValue "14000"
         $ftgt = Get-Setting -Key "FORWARD_TARGET" -DefaultValue "127.0.0.1:80"
         $prof = Get-Setting -Key "KCP_PROFILE" -DefaultValue "standard"
         $mtu = [int](Get-Setting -Key "KCP_MTU" -DefaultValue "1350")
-        New-PaqetConfig -Server $server -SecretKey $key -RoutingMode $rmode -SocksPort $socks -ForwardPort $fport -ForwardTarget $ftgt -KcpProfile $prof -KcpMtu $mtu | Out-Null
+        return (New-PaqetConfig -Server $server -SecretKey $key -RoutingMode $rmode -SocksPort $socks -ForwardPort $fport -ForwardTarget $ftgt -KcpProfile $prof -KcpMtu $mtu -KcpMode $KcpMode)
     }
+    return $true
 }
 
 function Restart-ClientService {
@@ -1388,28 +1450,29 @@ function Select-PerformanceProfile {
     Write-Host "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 2048, sockbuf: 8MB]"
     Write-Host "     • Maximized concurrency for multi-layer CDN routing or Gigabit fiber."
     Write-Host ""
-    Write-Host "  4) Low-Latency / Gaming & VOIP [conn: 2, mtu: 1200, nodelay: 1]"
-    Write-Host "     • Ultra-fast response times for real-time applications."
+    Write-Host "  4) Low-Latency / Gaming & VOIP [conn: 2, wnd: 512, mtu: 1200, KCP mode: fast3]"
+    Write-Host "     • Fastest retransmits for real-time applications; uses more CPU and bandwidth."
     Write-Host "====================================================================" -ForegroundColor Cyan
     Write-Host ""
     $pChoice = Read-Host "  Select Profile [1-4, default: 1]"
     if (-not $pChoice) { $pChoice = "1" }
     $profile = "standard"; $conn = "2"; $mtu = "1350"; $sndwnd = "1024"; $rcvwnd = "1024"
-    $nodelay = "0"; $interval = "20"; $resend = "2"; $nocongestion = "0"; $sockbuf = "4194304"; $smuxbuf = "4194304"
+    $sockbuf = "4194304"; $smuxbuf = "4194304"
     switch ($pChoice) {
         "2" {
             $profile = "highloss"; $conn = "4"; $mtu = "1300"; $sndwnd = "1024"; $rcvwnd = "1024"
-            $nodelay = "0"; $interval = "20"; $resend = "2"; $nocongestion = "0"; $sockbuf = "4194304"; $smuxbuf = "4194304"
+            $sockbuf = "4194304"; $smuxbuf = "4194304"
         }
         "3" {
             $profile = "cdntunnel"; $conn = "8"; $mtu = "1400"; $sndwnd = "2048"; $rcvwnd = "2048"
-            $nodelay = "0"; $interval = "20"; $resend = "2"; $nocongestion = "0"; $sockbuf = "8388608"; $smuxbuf = "8388608"
+            $sockbuf = "8388608"; $smuxbuf = "8388608"
         }
         "4" {
             $profile = "gaming"; $conn = "2"; $mtu = "1200"; $sndwnd = "512"; $rcvwnd = "512"
-            $nodelay = "1"; $interval = "10"; $resend = "2"; $nocongestion = "1"; $sockbuf = "4194304"; $smuxbuf = "4194304"
+            $sockbuf = "4194304"; $smuxbuf = "4194304"
         }
     }
+    $kcpMode = Get-ProfileKcpMode -NewProfile $profile
     Save-Settings -Backend (Get-InstalledBackend) -KcpProfile $profile
     $existing = @{}
     if (Test-Path $SettingsFile) {
@@ -1418,13 +1481,14 @@ function Select-PerformanceProfile {
         }
     }
     $existing["KCP_PROFILE"] = $profile; $existing["KCP_CONN"] = $conn; $existing["KCP_MTU"] = $mtu
-    $existing["KCP_SNDWND"] = $sndwnd; $existing["KCP_RCVWND"] = $rcvwnd; $existing["KCP_NODELAY"] = $nodelay
-    $existing["KCP_INTERVAL"] = $interval; $existing["KCP_RESEND"] = $resend; $existing["KCP_NOCONGESTION"] = $nocongestion
+    $existing["KCP_SNDWND"] = $sndwnd; $existing["KCP_RCVWND"] = $rcvwnd
+    foreach ($old in @("KCP_NODELAY", "KCP_INTERVAL", "KCP_RESEND", "KCP_NOCONGESTION")) { $existing.Remove($old) }
     $existing["KCP_SOCKBUF"] = $sockbuf; $existing["KCP_SMUXBUF"] = $smuxbuf
     $lines = @()
     foreach ($key in $existing.Keys) { $lines += "$key=`"$($existing[$key])`"" }
     [System.IO.File]::WriteAllLines($SettingsFile, $lines)
-    Write-Info "Performance Profile set to: $profile"
+    Write-Info "Performance Profile set to: $profile (KCP mode: $kcpMode)"
+    return $kcpMode
 }
 
 function Find-OptimalMtu {
@@ -1554,11 +1618,11 @@ function Show-TuningMenu {
         Write-Host ""
         $choice = Read-Host "  Select option [1-5/0]"
         switch ($choice) {
-            "1" { Select-PerformanceProfile; Apply-ClientConfig; Restart-ClientService; Write-Info "Profile applied and client restarted!" }
-            "2" { Find-OptimalMtu; Apply-ClientConfig; Restart-ClientService; Write-Info "Optimal MTU applied and client restarted!" }
+            "1" { $kcpMode = Select-PerformanceProfile; if (Apply-ClientConfig -KcpMode $kcpMode) { Write-Info "Profile applied."; Restart-ClientService } }
+            "2" { Find-OptimalMtu; if (Apply-ClientConfig) { Write-Info "Optimal MTU applied."; Restart-ClientService } }
             "3" { Toggle-WindowsTurbo }
             "4" { Toggle-Watchdog }
-            "5" { Apply-ClientConfig; Restart-ClientService }
+            "5" { if (Apply-ClientConfig) { Restart-ClientService } }
             "0" { return }
             default { Write-Warn "Invalid option" }
         }
@@ -1714,7 +1778,8 @@ function Show-Menu {
                             "4" { $prof = "gaming" }
                         }
 
-                        if (New-PaqetConfig -Server $server -SecretKey $key -TcpLocalFlag $tcpLocal -TcpRemoteFlag $tcpRemote -RoutingMode $rmode -SocksPort $socks -ForwardPort $fport -ForwardTarget $ftgt -KcpProfile $prof) {
+                        $kcpMode = Get-ProfileKcpMode -NewProfile $prof
+                        if (New-PaqetConfig -Server $server -SecretKey $key -TcpLocalFlag $tcpLocal -TcpRemoteFlag $tcpRemote -RoutingMode $rmode -SocksPort $socks -ForwardPort $fport -ForwardTarget $ftgt -KcpProfile $prof -KcpMode $kcpMode) {
                             Write-Host ""
                             if ($rmode -eq "forward") {
                                 Write-Host "  Port Forwarding active on: 0.0.0.0:$fport -> $ftgt" -ForegroundColor Green
