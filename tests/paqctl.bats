@@ -367,7 +367,7 @@ load_paqctl() {
     unset KCP_BLOCK KCP_STREAMBUF LOG_LEVEL
     generate_paqet_yaml "$WORK/default.yaml"
     grep -qx '    block: "aes"' "$WORK/default.yaml"
-    grep -qx '    streambuf: 2097152' "$WORK/default.yaml"
+    grep -qx '    streambuf: 8388608' "$WORK/default.yaml"
     grep -qx '  level: "info"' "$WORK/default.yaml"
 }
 

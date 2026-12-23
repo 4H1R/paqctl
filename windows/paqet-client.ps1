@@ -51,7 +51,7 @@ $ErrorActionPreference = "Stop"
 $ClientVersion = "v1.1.0"
 $InstallDir = "C:\paqet"
 $PaqetExe = "$InstallDir\paqet_windows_amd64.exe"
-$PaqetVersionPinned = "v1.0.0-alpha.21-a1"   # Fallback if GitHub API unreachable
+$PaqetVersionPinned = "v1.0.0-alpha.25"   # Fallback if GitHub API unreachable
 $GfkDir = "$InstallDir\gfk"
 $ConfigFile = "$InstallDir\config.yaml"
 $SettingsFile = "$InstallDir\settings.conf"
@@ -470,12 +470,12 @@ function New-PaqetConfig {
         [string]$KcpProfile = "standard",
         [int]$KcpConn = 2,
         [int]$KcpMtu = 1350,
-        [int]$KcpSndWnd = 1024,
-        [int]$KcpRcvWnd = 1024,
+        [int]$KcpSndWnd = 8192,
+        [int]$KcpRcvWnd = 8192,
         [string]$KcpMode = "",    # empty: keep the mode in config.yaml
         [string]$KcpBlock = "",   # empty: keep the cipher in config.yaml
         [int]$KcpSockBuf = 4194304,
-        [int]$KcpSmuxBuf = 33554432
+        [int]$KcpSmuxBuf = 67108864
     )
 
     # Validate TCP flags (uppercase letters F,S,R,P,A,U,E,C, optionally comma-separated)
@@ -491,12 +491,12 @@ function New-PaqetConfig {
     $profileMtu = 1350
     switch ($KcpProfile.ToLower()) {
         "highloss" {
-            $KcpConn = 4; $profileMtu = 1300; $KcpSndWnd = 1024; $KcpRcvWnd = 1024
-            $KcpSockBuf = 4194304; $KcpSmuxBuf = 33554432
+            $KcpConn = 4; $profileMtu = 1300; $KcpSndWnd = 8192; $KcpRcvWnd = 8192
+            $KcpSockBuf = 4194304; $KcpSmuxBuf = 67108864
         }
         "cdntunnel" {
-            $KcpConn = 8; $profileMtu = 1400; $KcpSndWnd = 2048; $KcpRcvWnd = 2048
-            $KcpSockBuf = 8388608; $KcpSmuxBuf = 33554432
+            $KcpConn = 8; $profileMtu = 1400; $KcpSndWnd = 8192; $KcpRcvWnd = 8192
+            $KcpSockBuf = 8388608; $KcpSmuxBuf = 67108864
         }
         "gaming" {
             $KcpConn = 2; $profileMtu = 1200; $KcpSndWnd = 512; $KcpRcvWnd = 512
@@ -1476,10 +1476,10 @@ function Select-PerformanceProfile {
     Write-Host "  1) Standard / Balanced [DEFAULT - conn: 2, mtu: 1350]"
     Write-Host "     • Smart default for general internet uplinks and everyday usage."
     Write-Host ""
-    Write-Host "  2) High-Loss / Restricted Uplink [conn: 4, wnd: 1024, mtu: 1300]"
+    Write-Host "  2) High-Loss / Restricted Uplink [conn: 4, wnd: 8192, mtu: 1300]"
     Write-Host "     • Optimized for restricted networks, severe packet loss, or heavy DPI."
     Write-Host ""
-    Write-Host "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 2048, sockbuf: 8MB]"
+    Write-Host "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 8192, sockbuf: 8MB]"
     Write-Host "     • Maximized concurrency for multi-layer CDN routing or Gigabit fiber."
     Write-Host ""
     Write-Host "  4) Low-Latency / Gaming & VOIP [conn: 2, wnd: 512, mtu: 1200, KCP mode: fast3]"
@@ -1488,16 +1488,16 @@ function Select-PerformanceProfile {
     Write-Host ""
     $pChoice = Read-Host "  Select Profile [1-4, default: 1]"
     if (-not $pChoice) { $pChoice = "1" }
-    $profile = "standard"; $conn = "2"; $mtu = "1350"; $sndwnd = "1024"; $rcvwnd = "1024"
-    $sockbuf = "4194304"; $smuxbuf = "33554432"
+    $profile = "standard"; $conn = "2"; $mtu = "1350"; $sndwnd = "8192"; $rcvwnd = "8192"
+    $sockbuf = "4194304"; $smuxbuf = "67108864"
     switch ($pChoice) {
         "2" {
-            $profile = "highloss"; $conn = "4"; $mtu = "1300"; $sndwnd = "1024"; $rcvwnd = "1024"
-            $sockbuf = "4194304"; $smuxbuf = "33554432"
+            $profile = "highloss"; $conn = "4"; $mtu = "1300"; $sndwnd = "8192"; $rcvwnd = "8192"
+            $sockbuf = "4194304"; $smuxbuf = "67108864"
         }
         "3" {
-            $profile = "cdntunnel"; $conn = "8"; $mtu = "1400"; $sndwnd = "2048"; $rcvwnd = "2048"
-            $sockbuf = "8388608"; $smuxbuf = "33554432"
+            $profile = "cdntunnel"; $conn = "8"; $mtu = "1400"; $sndwnd = "8192"; $rcvwnd = "8192"
+            $sockbuf = "8388608"; $smuxbuf = "67108864"
         }
         "4" {
             $profile = "gaming"; $conn = "2"; $mtu = "1200"; $sndwnd = "512"; $rcvwnd = "512"
