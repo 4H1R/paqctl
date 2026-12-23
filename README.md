@@ -7,7 +7,7 @@
 |_|             |_|
 ```
 
-[![Version](https://img.shields.io/badge/version-1.4.3-blue.svg)](https://github.com/SamNet-dev/paqctl/releases)
+[![Version](https://img.shields.io/badge/version-1.4.4-blue.svg)](https://github.com/SamNet-dev/paqctl/releases)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Server](https://img.shields.io/badge/server-Linux-lightgrey.svg)](https://github.com/SamNet-dev/paqctl)
 [![Client](https://img.shields.io/badge/client-Windows%20%7C%20macOS%20%7C%20Linux-green.svg)](https://github.com/SamNet-dev/paqctl)
@@ -1168,7 +1168,7 @@ sudo paqctl routing           # DNS leak & proxy routing check
 sudo paqctl config            # Interactive wizard
 sudo paqctl config show       # Current settings (secrets masked; --reveal to show)
 sudo paqctl config set LISTEN_PORT=9443 KCP_MTU=1200   # Change settings, regenerate config, restart
-sudo paqctl config set KCP_BLOCK=aes-128-gcm KCP_SNDWND=2048 KCP_RCVWND=2048 KCP_SMUXBUF=33554432 KCP_STREAMBUF=4194304 KCP_SOCKBUF=16777216 LOG_LEVEL=warn
+sudo paqctl config set KCP_BLOCK=aes-128-gcm KCP_SNDWND=8192 KCP_RCVWND=8192 KCP_SMUXBUF=67108864 KCP_STREAMBUF=8388608 KCP_SOCKBUF=16777216 LOG_LEVEL=warn
 sudo paqctl config edit       # Edit config.yaml in $EDITOR (validated before it is applied)
 sudo paqctl export            # Shareable paqet://... or gfk://... string (--ip ADDR, --qr)
 sudo paqctl import '<string>' # Import a client string (or: paqctl import - < file)
@@ -1198,7 +1198,7 @@ sudo paqctl cleanup           # Remove paqctl's old logs, temp files and backups
 sudo paqctl uninstall
 ```
 
-`KCP_BLOCK` must match the peer's cipher. When unset, regeneration preserves the cipher already in `config.yaml`; new installs use `aes`. Profiles keep the cipher and log level. The Gaming profile switches `KCP_MODE` to `fast3` and choosing another profile brings the previous mode back; the other profiles never change the mode. Regenerating the config (`config set`, `rotate-key`, `import`) keeps the mode too. The CDN profile uses a 4 MiB stream buffer (other profiles: 2 MiB). `KCP_SMUXBUF` (default 32 MiB) is shared by all streams of a connection: keep it at least 8 times `KCP_STREAMBUF`, or a few paused downloads freeze every other stream on that connection. `KCP_SOCKBUF`, `KCP_SMUXBUF` and `KCP_STREAMBUF` are bytes (minimum 1024); KCP windows accept 1–32768 packets. Raise windows on both peers in steps and measure throughput/loss before increasing them further. Keep MTU unchanged for the first test. `LOG_LEVEL` accepts `none`, `debug`, `info`, `warn`, `error` or `fatal`.
+`KCP_BLOCK` must match the peer's cipher. When unset, regeneration preserves the cipher already in `config.yaml`; new installs use `aes`. Profiles keep the cipher and log level. The Gaming profile switches `KCP_MODE` to `fast3` and choosing another profile brings the previous mode back; the other profiles never change the mode. Regenerating the config (`config set`, `rotate-key`, `import`) keeps the mode too. The Gaming profile uses windows of 512 packets and a 2 MiB stream buffer; the other profiles use 8192 packets and 8 MiB. `KCP_SMUXBUF` (default 64 MiB) is shared by all streams of a connection: keep it at least 8 times `KCP_STREAMBUF`, or a few paused downloads freeze every other stream on that connection. `KCP_SOCKBUF`, `KCP_SMUXBUF` and `KCP_STREAMBUF` are bytes (minimum 1024); KCP windows accept 1–32768 packets. Windows above 2048 need paqet v1.0.0-alpha.25 or newer on both ends: older versions send them in bursts and lose packets. An update keeps the values you already have, so to get the new speed run `sudo paqctl config set KCP_SNDWND=8192 KCP_RCVWND=8192 KCP_STREAMBUF=8388608 KCP_SMUXBUF=67108864` on both ends afterwards. For fast long-distance links with enough memory, `KCP_STREAMBUF=16777216 KCP_SMUXBUF=134217728` makes single downloads faster still. Keep MTU unchanged for the first test. `LOG_LEVEL` accepts `none`, `debug`, `info`, `warn`, `error` or `fatal`.
 
 ### Scripting & automation
 
@@ -2359,7 +2359,7 @@ sudo paqctl routing           # بررسی نشت DNS و وضعیت روتینگ
 sudo paqctl config            # ویزارد تعاملی
 sudo paqctl config show       # نمایش تنظیمات (کلیدها مخفی؛ برای نمایش: --reveal)
 sudo paqctl config set LISTEN_PORT=9443 KCP_MTU=1200   # تغییر تنظیمات، ساخت مجدد کانفیگ و ریستارت
-sudo paqctl config set KCP_BLOCK=aes-128-gcm KCP_SNDWND=2048 KCP_RCVWND=2048 KCP_SMUXBUF=33554432 KCP_STREAMBUF=4194304 KCP_SOCKBUF=16777216 LOG_LEVEL=warn
+sudo paqctl config set KCP_BLOCK=aes-128-gcm KCP_SNDWND=8192 KCP_RCVWND=8192 KCP_SMUXBUF=67108864 KCP_STREAMBUF=8388608 KCP_SOCKBUF=16777216 LOG_LEVEL=warn
 sudo paqctl config edit       # ویرایش config.yaml با ویرایشگر (قبل از اعمال بررسی می‌شود)
 sudo paqctl export            # رشته اشتراک‌گذاری paqet://... یا gfk://... (گزینه‌ها: --ip و --qr)
 sudo paqctl import '<رشته>'   # وارد کردن رشته کانفیگ (یا: paqctl import - < file)
@@ -2383,7 +2383,7 @@ sudo paqctl cleanup           # حذف لاگ‌های قدیمی، فایل‌�
 sudo paqctl uninstall
 ```
 
-مقدار `KCP_BLOCK` باید با رمزنگاری طرف مقابل یکسان باشد. اگر تنظیم نشده باشد، هنگام بازسازی، رمزنگاری موجود در `config.yaml` حفظ می‌شود؛ پیش‌فرض نصب جدید `aes` است. پروفایل‌ها رمزنگاری و سطح لاگ را حفظ می‌کنند. پروفایل گیمینگ `KCP_MODE` را به `fast3` تغییر می‌دهد و با انتخاب پروفایل دیگر، حالت قبلی برمی‌گردد؛ سایر پروفایل‌ها حالت را تغییر نمی‌دهند. بازسازی تنظیمات (`config set`، `rotate-key` و `import`) هم حالت را حفظ می‌کند. بافر هر جریان در پروفایل CDN برابر ۴ مگابایت و در سایر پروفایل‌ها ۲ مگابایت است. مقدار `KCP_SMUXBUF` (پیش‌فرض ۳۲ مگابایت) بین همه جریان‌های یک اتصال مشترک است؛ آن را حداقل ۸ برابر `KCP_STREAMBUF` نگه دارید، وگرنه چند دانلود متوقف‌شده بقیه جریان‌های همان اتصال را قفل می‌کند. واحد `KCP_SOCKBUF`، `KCP_SMUXBUF` و `KCP_STREAMBUF` بایت است (حداقل ۱۰۲۴) و پنجره‌های KCP بین ۱ تا ۳۲۷۶۸ بسته هستند. پنجره‌ها را در هر دو سمت مرحله‌ای افزایش دهید و قبل از افزایش بیشتر، سرعت و افت بسته را بسنجید. در تست اول MTU را تغییر ندهید. مقادیر مجاز `LOG_LEVEL`: `none`، `debug`، `info`، `warn`، `error` و `fatal`.
+مقدار `KCP_BLOCK` باید با رمزنگاری طرف مقابل یکسان باشد. اگر تنظیم نشده باشد، هنگام بازسازی، رمزنگاری موجود در `config.yaml` حفظ می‌شود؛ پیش‌فرض نصب جدید `aes` است. پروفایل‌ها رمزنگاری و سطح لاگ را حفظ می‌کنند. پروفایل گیمینگ `KCP_MODE` را به `fast3` تغییر می‌دهد و با انتخاب پروفایل دیگر، حالت قبلی برمی‌گردد؛ سایر پروفایل‌ها حالت را تغییر نمی‌دهند. بازسازی تنظیمات (`config set`، `rotate-key` و `import`) هم حالت را حفظ می‌کند. پروفایل گیمینگ از پنجره ۵۱۲ بسته‌ای و بافر ۲ مگابایتی برای هر جریان استفاده می‌کند؛ سایر پروفایل‌ها ۸۱۹۲ بسته و ۸ مگابایت. مقدار `KCP_SMUXBUF` (پیش‌فرض ۶۴ مگابایت) بین همه جریان‌های یک اتصال مشترک است؛ آن را حداقل ۸ برابر `KCP_STREAMBUF` نگه دارید، وگرنه چند دانلود متوقف‌شده بقیه جریان‌های همان اتصال را قفل می‌کند. واحد `KCP_SOCKBUF`، `KCP_SMUXBUF` و `KCP_STREAMBUF` بایت است (حداقل ۱۰۲۴) و پنجره‌های KCP بین ۱ تا ۳۲۷۶۸ بسته هستند. پنجره‌های بزرگ‌تر از ۲۰۴۸ در هر دو سمت به paqet نسخه v1.0.0-alpha.25 یا جدیدتر نیاز دارند؛ نسخه‌های قدیمی‌تر آن‌ها را یک‌جا می‌فرستند و بسته از دست می‌دهند. به‌روزرسانی مقادیر فعلی شما را حفظ می‌کند؛ برای رسیدن به سرعت جدید، بعد از آن در هر دو سمت دستور `sudo paqctl config set KCP_SNDWND=8192 KCP_RCVWND=8192 KCP_STREAMBUF=8388608 KCP_SMUXBUF=67108864` را اجرا کنید. برای لینک‌های سریع و دور با حافظه کافی، `KCP_STREAMBUF=16777216 KCP_SMUXBUF=134217728` دانلودهای تکی را باز هم سریع‌تر می‌کند. در تست اول MTU را تغییر ندهید. مقادیر مجاز `LOG_LEVEL`: `none`، `debug`، `info`، `warn`، `error` و `fatal`.
 
 ### اسکریپت‌نویسی و خودکارسازی
 

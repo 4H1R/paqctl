@@ -318,10 +318,10 @@ select_performance_profile() {
     echo "  1) Standard / Balanced [DEFAULT - conn: 2, mtu: 1350]"
     echo "     • Smart default for general internet uplinks and everyday usage."
     echo ""
-    echo "  2) High-Loss / Restricted Uplink [conn: 4, wnd: 1024, mtu: 1300]"
+    echo "  2) High-Loss / Restricted Uplink [conn: 4, wnd: 8192, mtu: 1300]"
     echo "     • Optimized for restricted networks, severe packet loss, or heavy DPI."
     echo ""
-    echo "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 2048, sockbuf: 8MB]"
+    echo "  3) High-Throughput / CDN Tunnel [conn: 8, wnd: 8192, sockbuf: 8MB]"
     echo "     • Maximized concurrency for multi-layer CDN routing or Gigabit fiber."
     echo ""
     echo "  4) Low-Latency / Gaming & VOIP [conn: 2, wnd: 512, mtu: 1200, KCP mode: fast3]"
@@ -333,17 +333,17 @@ select_performance_profile() {
     local _profile_mtu=1350
     case "$p_choice" in
         2)
-            _set_kcp_profile highloss; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
+            _set_kcp_profile highloss; KCP_CONN=4; _profile_mtu=1300; KCP_SNDWND=8192; KCP_RCVWND=8192
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=67108864; KCP_STREAMBUF=8388608 ;;
         3)
-            _set_kcp_profile cdntunnel; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=2048; KCP_RCVWND=2048
-            KCP_SOCKBUF=8388608; KCP_SMUXBUF=33554432; KCP_STREAMBUF=4194304 ;;
+            _set_kcp_profile cdntunnel; KCP_CONN=8; _profile_mtu=1400; KCP_SNDWND=8192; KCP_RCVWND=8192
+            KCP_SOCKBUF=8388608; KCP_SMUXBUF=67108864; KCP_STREAMBUF=8388608 ;;
         4)
             _set_kcp_profile gaming; KCP_CONN=2; _profile_mtu=1200; KCP_SNDWND=512; KCP_RCVWND=512
             KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
         *)
-            _set_kcp_profile standard; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=1024; KCP_RCVWND=1024
-            KCP_SOCKBUF=4194304; KCP_SMUXBUF=33554432; KCP_STREAMBUF=2097152 ;;
+            _set_kcp_profile standard; KCP_CONN=2; _profile_mtu=1350; KCP_SNDWND=8192; KCP_RCVWND=8192
+            KCP_SOCKBUF=4194304; KCP_SMUXBUF=67108864; KCP_STREAMBUF=8388608 ;;
     esac
     local _curr_mtu=$(grep -E "^KCP_MTU=" "$INSTALL_DIR/settings.conf" 2>/dev/null | cut -d'=' -f2 | tr -d '"' || echo "")
     if [ -n "$_curr_mtu" ] && [ "$_curr_mtu" -gt 0 ] 2>/dev/null; then
@@ -388,7 +388,7 @@ tune_menu() {
         echo ""
         echo -e "  Current Profile : ${GREEN}${BOLD}${KCP_PROFILE:-standard}${NC} (conn: ${KCP_CONN:-2}, mtu: ${KCP_MTU:-1350})"
         echo "  KCP Cipher      : ${KCP_BLOCK:-$(_current_kcp_block)} (must match the peer; profiles keep it)"
-        echo "  Stream Buffer   : ${KCP_STREAMBUF:-2097152} bytes (config set KCP_STREAMBUF=...)"
+        echo "  Stream Buffer   : ${KCP_STREAMBUF:-8388608} bytes (config set KCP_STREAMBUF=...)"
         echo -e "  Kernel Turbo Mode: $( [ "${TURBO_ENABLED}" = "true" ] && echo -e "${GREEN}${BOLD}ENABLED (BBR + 32MB)${NC}" || echo -e "${RED}DISABLED${NC}" )"
         echo -e "  Watchdog Service : $( [ "${WATCHDOG_ENABLED}" = "true" ] && echo -e "${GREEN}${BOLD}ENABLED (1m Auto-Heal)${NC}" || echo -e "${RED}DISABLED${NC}" )"
         echo ""
